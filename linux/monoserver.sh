@@ -12,7 +12,9 @@
 #
 # Параметры: -p ПОРТ (без вопроса), -y (порт по умолчанию без вопроса),
 # -d КАТАЛОГ (данные; по умолчанию ~/.local/share/monoserver того, кто ставит),
-# --user (пользовательская служба в ~/.local/lib без sudo, как до 1.0.40).
+# --user (пользовательская служба в ~/.local/lib без sudo, как до 1.0.40),
+# --beta (скачать новейший релиз, включая бету — предрелиз; иначе последний
+# выпущенный), --tag ТЕГ (скачать этот релиз, например v1.0.39 — откат).
 #
 # Служба — системная: программа в /opt/monoserver, служба
 # /etc/systemd/system/monoserver.service (нужен sudo), работает от имени того,
@@ -41,8 +43,10 @@ PORT=""
 ASK=1
 SYSTEM=""          # 1 — системная служба, 0 — пользовательская; пусто — решим ниже
 CMD="install"
+BETA=0
+TAG=""
 
-usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "$*" >&2; exit 1; }
 
 while [ $# -gt 0 ]; do
@@ -53,6 +57,8 @@ while [ $# -gt 0 ]; do
         -y|--yes) ASK=0; shift ;;
         --system) SYSTEM=1; shift ;;
         --user) SYSTEM=0; shift ;;
+        --beta) BETA=1; shift ;;
+        --tag) TAG="${2:-}"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Неизвестный параметр: $1" >&2; usage >&2; exit 2 ;;
     esac
@@ -188,6 +194,20 @@ choose_port() {
 
 # ---------- программа ----------
 
+# Откуда качать: последний выпущенный релиз, с --beta — новейший вместе с предрелизами
+# (GitHub API: список релизов — от новых к старым), с --tag — указанный
+release_url() {
+    local tag="$TAG"
+    if [ -z "$tag" ] && [ "$BETA" = 1 ]; then
+        local api="https://api.github.com/repos/$REPO/releases?per_page=1"
+        if command -v curl >/dev/null 2>&1; then tag="$(curl -fsSL "$api")"; else tag="$(wget -qO- "$api")"; fi
+        tag="$(printf '%s' "$tag" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
+        [ -n "$tag" ] || { echo "Не удалось узнать новейший релиз (GitHub API)." >&2; return 1; }
+    fi
+    if [ -n "$tag" ]; then echo "https://github.com/$REPO/releases/download/$tag"
+    else echo "https://github.com/$REPO/releases/latest/download"; fi
+}
+
 # Последний релиз: программа (и скрипт) — в каталог $1 (по умолчанию рядом со скриптом)
 download() {
     local dest="${1:-$HERE}" arch asset url tmp
@@ -200,7 +220,7 @@ download() {
     # Alpine, OpenWRT — musl вместо glibc: им своя сборка
     if ls /lib/ld-musl-*.so.1 >/dev/null 2>&1 || ldd --version 2>&1 | grep -qi musl; then arch="musl-$arch"; fi
     asset="MonoServer-linux-$arch.tar.gz"
-    url="https://github.com/$REPO/releases/latest/download/$asset"
+    url="$(release_url)/$asset" || return 1
     tmp="$(mktemp -d)" || return 1
     echo "Скачиваю $url"
     if command -v curl >/dev/null 2>&1; then

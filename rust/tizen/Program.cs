@@ -23,6 +23,9 @@ namespace MonoServerTizen
         [DllImport("libdl.so.2")] static extern IntPtr dlsym(IntPtr handle, string name);
         [DllImport("libdl.so.2")] static extern IntPtr dlerror();
         const int RTLD_NOW = 2;
+        // memfd_create на 32-битном ARM (EABI); в glibc ТВ своей обёртки может не быть
+        const int SysMemfdCreateArm = 385;
+        [DllImport("libc.so.6", SetLastError = true)] static extern int syscall(int number, string name, uint flags);
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         delegate int RunFn(ushort port, byte[] dataDir, uint flags);
@@ -37,27 +40,26 @@ namespace MonoServerTizen
         protected override void OnCreate()
         {
             base.OnCreate();
-            string error = null;
+            string how, error;
+            IntPtr h = LoadLibrary(out how, out error);
+            if (h == IntPtr.Zero)
+            {
+                Fail("MonoServer не загрузился: " + error);
+                return;
+            }
             try
             {
-                string path = FindLibrary();
-                // Пустой dlerror() до dlopen: .NET сам зовёт dlopen при первом P/Invoke
-                // и стирает нашу ошибку (на 5.5 вместо причины было «?»)
-                dlerror();
-                IntPtr h = dlopen(path, RTLD_NOW);
-                if (h == IntPtr.Zero) throw new Exception("dlopen " + path + ": " + LastDlError());
                 runFn = Get<RunFn>(h, "monoserver_run");
                 stopFn = Get<StopFn>(h, "monoserver_stop");
             }
             catch (Exception e)
             {
-                error = e.Message;
-            }
-            if (error != null)
-            {
-                Fail("MonoServer не загрузился: " + error);
+                Fail("MonoServer не загрузился: " + e.Message);
                 return;
             }
+            Tizen.Log.Info(LogTag, "libmonoserver.so: " + how);
+            // Не из пакета — сказать, каким способом (пока tpk пробный: что работает на каких Tizen)
+            if (how != "lib") ShowToast("MonoServer: библиотека загружена (" + how + ")");
             string data = Application.Current.DirectoryInfo.Data;
             serverThread = new Thread(() =>
             {
@@ -93,14 +95,71 @@ namespace MonoServerTizen
             base.OnTerminate();
         }
 
-        static string FindLibrary()
+        // Способы по очереди: файл из пакета (lib/, res/), копия в данных и в /tmp, копия
+        // в памяти (memfd). Tizen 5.5 не даёт отобразить файл пакета с исполнением
+        // («failed to map segment»), а исполняемую память без файла даёт — на ней JIT .NET
+        static IntPtr LoadLibrary(out string how, out string error)
         {
+            var errors = new System.Collections.Generic.List<string>();
+            how = null;
             string res = Application.Current.DirectoryInfo.Resource.TrimEnd('/');
             string root = Path.GetDirectoryName(res);
-            var candidates = new[] { Path.Combine(root, "lib", "libmonoserver.so"), Path.Combine(res, "libmonoserver.so") };
-            foreach (var p in candidates)
-                if (File.Exists(p)) return p;
-            throw new Exception("libmonoserver.so не найдена (" + string.Join(", ", candidates) + ")");
+            string src = null;
+            foreach (var c in new[] { new[] { "lib", Path.Combine(root, "lib", "libmonoserver.so") }, new[] { "res", Path.Combine(res, "libmonoserver.so") } })
+            {
+                if (!File.Exists(c[1])) continue;
+                if (src == null) src = c[1];
+                IntPtr h = TryOpen(c[0], c[1], errors);
+                if (h != IntPtr.Zero) { how = c[0]; error = null; return h; }
+            }
+            if (src == null)
+            {
+                error = "libmonoserver.so нет в пакете (" + root + ")";
+                return IntPtr.Zero;
+            }
+            foreach (var c in new[] { new[] { "data", Application.Current.DirectoryInfo.Data }, new[] { "tmp", "/tmp" } })
+            {
+                try
+                {
+                    string dest = Path.Combine(c[1], "libmonoserver.so");
+                    File.Copy(src, dest, true);
+                    IntPtr h = TryOpen(c[0], dest, errors);
+                    if (h != IntPtr.Zero) { how = c[0]; error = null; return h; }
+                }
+                catch (Exception e) { errors.Add(c[0] + ": " + e.Message); }
+            }
+            if (RuntimeInformation.ProcessArchitecture == Architecture.Arm)
+            {
+                try
+                {
+                    int fd = syscall(SysMemfdCreateArm, "monoserver", 0);
+                    if (fd < 0) throw new Exception("memfd_create: errno " + Marshal.GetLastWin32Error());
+                    byte[] bytes = File.ReadAllBytes(src);
+                    using (var fs = new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle((IntPtr)fd, false), FileAccess.Write))
+                        fs.Write(bytes, 0, bytes.Length);
+                    // fd не закрываем: загрузчик держит своё отображение, но так надёжнее
+                    IntPtr h = TryOpen("memfd", "/proc/self/fd/" + fd, errors);
+                    if (h != IntPtr.Zero) { how = "memfd"; error = null; return h; }
+                }
+                catch (Exception e) { errors.Add("memfd: " + e.Message); }
+            }
+            error = string.Join("; ", errors);
+            return IntPtr.Zero;
+        }
+
+        static IntPtr TryOpen(string how, string path, System.Collections.Generic.List<string> errors)
+        {
+            // Пустой dlerror() до dlopen: .NET сам зовёт dlopen при первом P/Invoke
+            // и стирает нашу ошибку (на 5.5 вместо причины было «?»)
+            dlerror();
+            IntPtr h = dlopen(path, RTLD_NOW);
+            if (h == IntPtr.Zero)
+            {
+                string e = LastDlError();
+                // «путь: путь: причина» — путь один раз
+                errors.Add(how + ": " + e.Replace(path + ": ", ""));
+            }
+            return h;
         }
 
         static T Get<T>(IntPtr h, string name) where T : class

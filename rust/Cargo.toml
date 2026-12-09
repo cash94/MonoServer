@@ -1,0 +1,33 @@
+[package]
+name = "monoserver"
+version = "2.0.0"
+edition = "2021"
+description = "MonoServer: TorrServer MatriX API on rqbit, cache in memory"
+publish = false
+
+[[bin]]
+name = "MonoServer"
+path = "src/main.rs"
+
+[dependencies]
+librqbit = { git = "https://github.com/cash94/rqbit", branch = "monoserver", default-features = false, features = ["rust-tls"] }
+librqbit-core = { git = "https://github.com/cash94/rqbit", branch = "monoserver", default-features = false }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+futures = "0.3"
+parking_lot = "0.12"
+serde_json = { version = "1", features = ["preserve_order"] }
+anyhow = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+percent-encoding = "2"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

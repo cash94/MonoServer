@@ -1,0 +1,2185 @@
+// Движок: торренты на rqbit, кэш в памяти (cache.rs), читатели и предзагрузка —
+// как TorrEngine.cs у C#-версии (окно главного читателя, призраки 15 с,
+// закрытие по простою, база db.json, метаданные в cache/metadata)
+use crate::cache::{CacheFactory, PieceCache};
+use crate::file_order;
+use crate::json::{self, W};
+use crate::log::{self, Log};
+use crate::poster;
+use crate::settings::Settings;
+use crate::trackers::TrackerList;
+use librqbit::api::TorrentIdOrHash;
+use librqbit::dht::{DhtPersistenceConfig, Id20};
+use librqbit::limits::LimitsConfig;
+use librqbit::storage::StorageFactoryExt;
+use librqbit::{
+    AddTorrent, AddTorrentOptions, FileStream, FileStreamOptions, ListenerMode, ListenerOptions, Magnet,
+    ManagedTorrent, Session, SessionOptions,
+};
+use parking_lot::{Mutex, RwLock};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::SeekFrom;
+use std::net::SocketAddr;
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::task::Poll;
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncSeekExt, ReadBuf};
+use tokio_util::sync::CancellationToken;
+
+pub const SERVICE_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const RQBIT_VERSION: &str = "9.1.0";
+
+pub fn echo_version() -> String {
+    format!("MatriX.136 (MonoServer {})", SERVICE_VERSION)
+}
+
+// Ретрекеры, как у TorrServer: magnet с одними хэшами иначе ищет пиров только по DHT
+const RETRACKERS: [&str; 8] = [
+    "http://retracker.local/announce",
+    "http://bt4.t-ru.org/ann?magnet",
+    "http://retracker.mgts.by:80/announce",
+    "udp://opentor.net:6969",
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://exodus.desync.com:6969/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+];
+
+const PRELOAD_KEEP_MS: i64 = 120000;
+// Замер старта: «буфер готов» — столько подряд от места первого запроса
+const BUFFER_BYTES: i64 = 8 << 20;
+const SLOW_WAIT_MS: i64 = 2000;
+/// Сколько живёт читатель после запроса, отданного до конца
+pub const READER_LINGER_MS: i64 = 15000;
+const PRELOAD_YIELD_MS: i64 = 10000;
+const TRIM_DELAY_MS: i64 = 10000;
+const LATE_TRIM_DELAY_MS: i64 = 120000;
+const STAT_NAMES: [&str; 6] =
+    ["Torrent added", "Torrent getting info", "Torrent preload", "Torrent working", "Torrent closed", "Torrent in db"];
+
+#[derive(Clone)]
+pub struct FileStat {
+    /// с 1, в порядке путей — как у TorrServer
+    pub id: i64,
+    /// с названием торрента в начале, если файлов несколько
+    pub path: String,
+    pub length: i64,
+    /// номер файла в rqbit; None — заполнитель BEP 47 или торрент не открыт
+    pub fidx: Option<usize>,
+    pub offset: u64,
+}
+
+#[derive(Clone, Default)]
+struct Diag {
+    first_peer_ms: i64,
+    meta_ms: i64,
+    first_read_ms: i64,
+    first_byte_ms: i64,
+    buffer_ms: i64,
+    buffer_from: i64,
+    buffer_need: i64,
+    next_buffer_check_ms: i64,
+    start_logged: bool,
+    last_report_ms: i64,
+}
+
+impl Diag {
+    fn reset(&mut self) {
+        let last = self.last_report_ms;
+        *self = Diag {
+            first_peer_ms: -1,
+            meta_ms: -1,
+            first_read_ms: -1,
+            first_byte_ms: -1,
+            buffer_ms: -1,
+            buffer_from: -1,
+            ..Default::default()
+        };
+        self.last_report_ms = last;
+    }
+}
+
+#[derive(Clone, Default)]
+struct Window {
+    primary: i64,
+    primary_end: i64,
+    secondary: Vec<i64>,
+}
+
+pub struct Reader {
+    pub seq: i64,
+    pub hash: String,
+    pub file: FileStat,
+    pub pos: AtomicI64,
+    /// Дальше этого места (от начала файла) окно не качает: −1 — без предела
+    pub limit: i64,
+    pub preload: bool,
+    closed: AtomicBool,
+    cancel: CancellationToken,
+    opened_ms: i64,
+    waited: AtomicBool,
+    got_byte: AtomicBool,
+    /// Призрак: запрос отдан до конца, а окно держится до этого времени; 0 — читает
+    linger_until: AtomicI64,
+    stream: Mutex<Option<FileStream>>,
+}
+
+impl Reader {
+    fn shut(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.cancel.cancel();
+        *self.stream.lock() = None;
+    }
+    pub fn position(&self) -> i64 {
+        self.pos.load(Ordering::Relaxed)
+    }
+}
+
+pub struct Entry {
+    pub hash: String,
+    pub link: String,
+    pub title: String,
+    pub poster: String,
+    pub data: String,
+    pub category: String,
+    pub name: String,
+    pub tmdb_id: i64,
+    pub seasons: Vec<i64>,
+    pub timestamp: i64,
+    pub size: i64,
+    pub in_db: bool,
+    pub files: Vec<FileStat>,
+
+    /// Открыт или открывается (Manager != null у C#)
+    pub open: bool,
+    gen: u64,
+    handle: Option<Arc<ManagedTorrent>>,
+    cache: Option<Arc<PieceCache>>,
+    activation: Option<tokio::task::JoinHandle<()>>,
+    pl: u32,
+    readers: Vec<Arc<Reader>>,
+    last_active_ms: i64,
+    opened_ms: i64,
+    keep_until_ms: i64,
+    pub error: Option<String>,
+    pub preloading: bool,
+    pub preloaded_bytes: i64,
+    pub preload_size: i64,
+    preload_stop: i64,
+    pinned_file: Option<usize>,
+    window: Option<Window>,
+    diag: Diag,
+    gate: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl Entry {
+    fn new(hash: String) -> Entry {
+        let mut diag = Diag::default();
+        diag.reset();
+        Entry {
+            hash,
+            link: String::new(),
+            title: String::new(),
+            poster: String::new(),
+            data: String::new(),
+            category: String::new(),
+            name: String::new(),
+            tmdb_id: 0,
+            seasons: Vec::new(),
+            timestamp: 0,
+            size: 0,
+            in_db: false,
+            files: Vec::new(),
+            open: false,
+            gen: 0,
+            handle: None,
+            cache: None,
+            activation: None,
+            pl: 0,
+            readers: Vec::new(),
+            last_active_ms: 0,
+            opened_ms: 0,
+            keep_until_ms: 0,
+            error: None,
+            preloading: false,
+            preloaded_bytes: 0,
+            preload_size: 0,
+            preload_stop: 0,
+            pinned_file: None,
+            window: None,
+            diag,
+            gate: Arc::new(tokio::sync::Mutex::new(())),
+        }
+    }
+    pub fn has_info(&self) -> bool {
+        self.handle.is_some() && self.files.iter().any(|f| f.fidx.is_some())
+    }
+}
+
+/// Старты и перемотки по всем торрентам — последние 100 значений (/version → load)
+#[derive(Default)]
+pub struct LoadStats(Mutex<Vec<(String, VecDeque<i64>)>>);
+
+impl LoadStats {
+    pub fn add(&self, name: &str, ms: i64) {
+        if ms < 0 {
+            return;
+        }
+        let mut g = self.0.lock();
+        let i = match g.iter().position(|x| x.0 == name) {
+            Some(i) => i,
+            None => {
+                g.push((name.to_string(), VecDeque::new()));
+                g.len() - 1
+            }
+        };
+        let l = &mut g[i].1;
+        l.push_back(ms);
+        if l.len() > 100 {
+            l.pop_front();
+        }
+    }
+    pub fn write(&self, w: &mut W) {
+        w.obj();
+        for (k, v) in self.0.lock().iter() {
+            let mut s: Vec<i64> = v.iter().copied().collect();
+            if s.is_empty() {
+                continue;
+            }
+            s.sort();
+            let n = s.len();
+            w.key(k).obj().pi("n", n as i64).pi("median", s[n / 2]).pi("p90", s[(n - 1).min(n * 9 / 10)]).pi("max", s[n - 1]).end_obj();
+        }
+        w.end_obj();
+    }
+}
+
+pub enum AddError {
+    Arg(String),
+    Other(String),
+}
+
+impl From<anyhow::Error> for AddError {
+    fn from(e: anyhow::Error) -> Self {
+        AddError::Other(format!("{:#}", e))
+    }
+}
+
+enum Source {
+    Link,
+    Bytes(bytes::Bytes),
+}
+
+pub struct Engine {
+    pub log: Log,
+    data_dir: PathBuf,
+    meta_dir: PathBuf,
+    db_path: PathBuf,
+    settings_path: PathBuf,
+    settings: RwLock<Settings>,
+    st: Mutex<HashMap<String, Entry>>,
+    session: OnceLock<Arc<Session>>,
+    factory: CacheFactory,
+    trackers: OnceLock<Arc<TrackerList>>,
+    clock: Instant,
+    reader_seq: AtomicI64,
+    pub load: LoadStats,
+    pub started: Instant,
+    start_error: Mutex<Option<String>>,
+    trim_at: AtomicI64,
+    late_trim_at: AtomicI64,
+    http: reqwest::Client,
+}
+
+fn hash_hex(id: &Id20) -> String {
+    id.as_string().to_lowercase()
+}
+
+fn enc(s: &str) -> String {
+    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+fn build_magnet(hash: &str, name: Option<&str>, trackers: &[String]) -> String {
+    let mut s = format!("magnet:?xt=urn:btih:{}", hash);
+    if let Some(n) = name.filter(|n| !n.is_empty()) {
+        s.push_str("&dn=");
+        s.push_str(&enc(n));
+    }
+    for t in trackers {
+        s.push_str("&tr=");
+        s.push_str(&enc(t));
+    }
+    s
+}
+
+fn is_magnet(link: &str) -> bool {
+    link.len() >= 7 && link[..7].eq_ignore_ascii_case("magnet:")
+}
+
+fn is_http(link: &str) -> bool {
+    let l = link.to_ascii_lowercase();
+    l.starts_with("http://") || l.starts_with("https://")
+}
+
+fn parse_hash(s: &str) -> Option<Id20> {
+    let s = s.trim();
+    match s.len() {
+        40 => Id20::from_str(s).ok(),
+        32 => Id20::from_str(&s.to_ascii_uppercase()).ok(),
+        _ => None,
+    }
+}
+
+/// Хэш из ссылки без сети (magnet или сам хэш); иначе None
+pub fn hash_from_link(link: &str) -> Option<String> {
+    let link = link.trim();
+    if link.is_empty() {
+        return None;
+    }
+    if is_magnet(link) {
+        return Magnet::parse(link).ok().and_then(|m| m.as_id20()).map(|h| hash_hex(&h));
+    }
+    if link.len() == 40 && link.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(link.to_ascii_lowercase());
+    }
+    if link.len() == 32 {
+        return parse_hash(link).map(|h| hash_hex(&h));
+    }
+    None
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn malloc_trim() {
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn malloc_trim() {}
+
+/// RSS процесса и пик, МБ; потоков (Linux — /proc, иначе −1)
+pub fn process_memory() -> (i64, i64, i64) {
+    let mut rss = -1;
+    let mut peak = -1;
+    let mut threads = -1;
+    if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
+        for line in s.lines() {
+            let num = |l: &str| l.split_whitespace().nth(1).and_then(|v| v.parse::<i64>().ok()).unwrap_or(-1);
+            if line.starts_with("VmRSS:") {
+                rss = num(line) >> 10;
+            } else if line.starts_with("VmHWM:") {
+                peak = num(line) >> 10;
+            } else if line.starts_with("Threads:") {
+                threads = num(line);
+            }
+        }
+    }
+    (rss, peak, threads)
+}
+
+impl Engine {
+    pub fn new(data_dir: PathBuf, log: Log) -> Arc<Engine> {
+        let settings = Settings::default();
+        Arc::new(Engine {
+            log,
+            meta_dir: data_dir.join("cache").join("metadata"),
+            db_path: data_dir.join("db.json"),
+            settings_path: data_dir.join("settings.json"),
+            data_dir,
+            factory: CacheFactory::new(settings.cache_size as u64),
+            settings: RwLock::new(settings),
+            st: Mutex::new(HashMap::new()),
+            session: OnceLock::new(),
+            trackers: OnceLock::new(),
+            clock: Instant::now(),
+            reader_seq: AtomicI64::new(0),
+            load: LoadStats::default(),
+            started: Instant::now(),
+            start_error: Mutex::new(None),
+            trim_at: AtomicI64::new(-1),
+            late_trim_at: AtomicI64::new(-1),
+            http: reqwest::Client::builder().timeout(Duration::from_secs(30)).build().unwrap_or_default(),
+        })
+    }
+
+    fn now(&self) -> i64 {
+        self.clock.elapsed().as_millis() as i64
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings.read().clone()
+    }
+
+    pub fn start_error(&self) -> Option<String> {
+        self.start_error.lock().clone()
+    }
+
+    fn session(&self) -> Option<&Arc<Session>> {
+        self.session.get()
+    }
+
+    pub async fn start(self: &Arc<Self>) {
+        if let Err(e) = self.start_inner().await {
+            let msg = format!("{:#}", e);
+            self.log.add(&format!("движок не запустился: {}", msg));
+            *self.start_error.lock() = Some(msg);
+        }
+    }
+
+    async fn start_inner(self: &Arc<Self>) -> anyhow::Result<()> {
+        std::fs::create_dir_all(&self.meta_dir)?;
+        let mut s = Settings::load(&self.settings_path);
+        if s.peers_listen_port == 0 {
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
+            s.peers_listen_port = 20000 + (nanos % 40000) as i64;
+        }
+        self.factory.set_capacity(s.cache_size as u64);
+        *self.settings.write() = s.clone();
+        self.save_settings();
+        self.load_db();
+        let trackers = TrackerList::new(self.data_dir.join("trackers_best_ip.txt"), &self.log);
+        if s.retrackers_mode == 1 {
+            trackers.refresh_in_background(self.log.clone());
+        }
+        let _ = self.trackers.set(trackers);
+
+        let ip6 = s.enable_ipv6;
+        let port = s.peers_listen_port as u16;
+        let listen_addr: SocketAddr = if ip6 { (std::net::Ipv6Addr::UNSPECIFIED, port).into() } else { ([0, 0, 0, 0], port).into() };
+        let mut opts = SessionOptions {
+            persistence: None,
+            fastresume: false,
+            listen: Some(ListenerOptions {
+                mode: if s.enable_utp { ListenerMode::TcpAndUtp } else { ListenerMode::TcpOnly },
+                listen_addr,
+                enable_upnp_port_forwarding: s.enable_upnp,
+                announce_port: s.public_end_point().map(|p| p.1),
+                ipv4_only: !ip6,
+                ..Default::default()
+            }),
+            default_storage_factory: Some(self.factory.clone().boxed()),
+            // Каждый поток держит разрешение из этого семафора: 8 по умолчанию — девятый читатель ждал бы вечно
+            runtime_worker_threads: Some(512),
+            ratelimits: LimitsConfig {
+                download_bps: NonZeroU32::new((s.download_rate_limit * 1024) as u32),
+                upload_bps: NonZeroU32::new((s.upload_rate_limit * 1024) as u32),
+            },
+            peer_limit: Some(Self::peer_limit(&s)),
+            ipv4_only: !ip6,
+            ..Default::default()
+        };
+        if s.enable_dht {
+            if let Some(d) = opts.dht.as_mut() {
+                d.persistence = Some(DhtPersistenceConfig { dump_interval: None, config_filename: Some(self.data_dir.join("dht.json")) });
+            }
+        } else {
+            opts.dht = None;
+        }
+        let session = Session::new_with_opts(self.data_dir.join("dl"), opts).await?;
+        let _ = self.session.set(session);
+        let n = self.st.lock().len();
+        self.log.add(&format!(
+            "движок готов: rqbit {}, порт пиров {}, кэш {} МБ, в базе {}",
+            RQBIT_VERSION,
+            s.peers_listen_port,
+            s.cache_size >> 20,
+            n
+        ));
+
+        let me = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                me.close_idle();
+            }
+        });
+        let me = self.clone();
+        tokio::spawn(async move {
+            loop {
+                let wake = me.factory.wake.clone();
+                tokio::select! {
+                    _ = wake.notified() => {}
+                    _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+                }
+                me.evict_all();
+            }
+        });
+        Ok(())
+    }
+
+    // Сколько пиров на торрент держит rqbit. ConnectionsLimit у TorrServer —
+    // установленные соединения, а в лимит rqbit входят и подключающиеся: при 25
+    // старт 0,55 с и 12 МБ/с подряд против 0,08 с и 60 МБ/с при 128 (замер на VPS)
+    fn peer_limit(s: &Settings) -> usize {
+        if let Some(v) = std::env::var("MS_PEER_LIMIT").ok().and_then(|v| v.parse().ok()) {
+            return v;
+        }
+        (s.connections_limit as usize * 4).clamp(64, 512)
+    }
+
+    fn evict_all(&self) {
+        let list: Vec<(Arc<ManagedTorrent>, Arc<PieceCache>)> =
+            self.st.lock().values().filter_map(|e| Some((e.handle.clone()?, e.cache.clone()?))).collect();
+        for (h, c) in list {
+            c.evict(&h);
+        }
+    }
+
+    pub fn save_settings(&self) {
+        if let Err(e) = self.settings.read().save(&self.settings_path) {
+            self.log.add(&format!("settings.json: {}", e));
+        }
+    }
+
+    pub fn apply_settings(&self, sets: Option<&json::Obj>) {
+        if let Some(o) = sets {
+            self.settings.write().apply(o);
+        }
+        self.save_settings();
+        let s = self.settings();
+        self.factory.set_capacity(s.cache_size as u64);
+        if let Some(session) = self.session() {
+            session.ratelimits.set_download_bps(NonZeroU32::new((s.download_rate_limit * 1024) as u32));
+            session.ratelimits.set_upload_bps(NonZeroU32::new((s.upload_rate_limit * 1024) as u32));
+        }
+        // Окна читателей — от нового размера кэша
+        let mut g = self.st.lock();
+        for e in g.values_mut() {
+            Self::update_protect(e, &s);
+        }
+    }
+
+    pub fn reset_settings(&self) {
+        let s = self.settings.read().reset();
+        *self.settings.write() = s;
+        self.apply_settings(None);
+    }
+
+    // ==================== база ====================
+
+    fn load_db(&self) {
+        let text = match std::fs::read_to_string(&self.db_path) {
+            Ok(t) => t,
+            Err(_) => return,
+        };
+        let root = match json::parse_obj(&text) {
+            Ok(o) => o,
+            Err(e) => return self.log.add(&format!("db.json: {}", e)),
+        };
+        let Some(serde_json::Value::Array(list)) = root.get("torrents") else { return };
+        let mut g = self.st.lock();
+        for item in list {
+            let Some(o) = item.as_object() else { continue };
+            let hash = json::get_str(o, "hash").unwrap_or_default().trim().to_lowercase();
+            if hash.is_empty() {
+                continue;
+            }
+            let mut e = Entry::new(hash.clone());
+            e.link = json::get_str(o, "link").unwrap_or_default();
+            e.title = json::get_str(o, "title").unwrap_or_default();
+            let p = json::get_str(o, "poster").unwrap_or_default();
+            e.poster = if poster::valid_url(&p) { p } else { String::new() };
+            e.data = json::get_str(o, "data").unwrap_or_default();
+            e.category = json::get_str(o, "category").unwrap_or_default();
+            e.name = json::get_str(o, "name").unwrap_or_default();
+            e.timestamp = json::get_num(o, "timestamp").unwrap_or(0);
+            e.size = json::get_num(o, "size").unwrap_or(0);
+            e.tmdb_id = json::get_num(o, "tmdb_id").unwrap_or(0);
+            e.seasons = json::seasons(o.get("seasons")).unwrap_or_default();
+            e.in_db = true;
+            if let Some(serde_json::Value::Array(files)) = o.get("files") {
+                for f in files.iter().filter_map(|f| f.as_object()) {
+                    e.files.push(FileStat {
+                        id: json::get_num(f, "id").unwrap_or(0),
+                        path: json::get_str(f, "path").unwrap_or_default(),
+                        length: json::get_num(f, "length").unwrap_or(0),
+                        fidx: None,
+                        offset: 0,
+                    });
+                }
+            }
+            file_order::sort_by_path(&mut e.files, |f| &f.path);
+            for (i, f) in e.files.iter_mut().enumerate() {
+                f.id = i as i64 + 1;
+            }
+            g.insert(hash, e);
+        }
+    }
+
+    fn db_text(&self) -> String {
+        let g = self.st.lock();
+        let mut list: Vec<&Entry> = g.values().filter(|e| e.in_db).collect();
+        list.sort_by_key(|e| e.timestamp);
+        let mut w = W::new();
+        w.obj().key("torrents").arr();
+        for e in list {
+            w.obj()
+                .ps("hash", &e.hash)
+                .ps("link", &e.link)
+                .ps("title", &e.title)
+                .ps("poster", &e.poster)
+                .ps("data", &e.data)
+                .ps("category", &e.category)
+                .ps("name", &e.name)
+                .pi("timestamp", e.timestamp)
+                .pi("size", e.size)
+                .pi("tmdb_id", e.tmdb_id);
+            w.key("seasons").arr();
+            for s in &e.seasons {
+                w.int(*s);
+            }
+            w.end_arr().key("files").arr();
+            for f in &e.files {
+                w.obj().pi("id", f.id).ps("path", &f.path).pi("length", f.length).end_obj();
+            }
+            w.end_arr().end_obj();
+        }
+        w.end_arr().end_obj().done()
+    }
+
+    fn save_db(&self) {
+        let text = self.db_text();
+        let tmp = self.db_path.with_extension("json.tmp");
+        if let Err(e) = std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, &self.db_path)) {
+            self.log.add(&format!("db.json: {}", e));
+        }
+    }
+
+    // ==================== торренты ====================
+
+    /// Хэши: новые сверху
+    pub fn list(&self) -> Vec<String> {
+        let g = self.st.lock();
+        let mut v: Vec<(&String, i64)> = g.iter().map(|(k, e)| (k, e.timestamp)).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.into_iter().map(|x| x.0.clone()).collect()
+    }
+
+    pub fn exists(&self, hash: &str) -> bool {
+        self.st.lock().contains_key(&hash.trim().to_lowercase())
+    }
+
+    pub fn with<R>(&self, hash: &str, f: impl FnOnce(&Entry) -> R) -> Option<R> {
+        self.st.lock().get(&hash.trim().to_lowercase()).map(f)
+    }
+
+    fn retrackers(&self) -> Vec<String> {
+        if self.settings.read().retrackers_mode == 1 {
+            RETRACKERS.iter().map(|s| s.to_string()).collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Найти или добавить торрент по ссылке (magnet, хэш, http(s) на .torrent)
+    /// и открыть его. Метаданные приходят потом — wait_info
+    pub async fn add(
+        self: &Arc<Self>,
+        link: Option<&str>,
+        title: Option<&str>,
+        poster: Option<&str>,
+        data: Option<&str>,
+        category: Option<&str>,
+        save: bool,
+    ) -> Result<String, AddError> {
+        if self.session().is_none() {
+            return Err(AddError::Other(format!("движок не запущен: {}", self.start_error().unwrap_or_default())));
+        }
+        let mut link = link.unwrap_or("").trim().to_string();
+        if link.is_empty() {
+            return Err(AddError::Arg("link should not be empty".into()));
+        }
+        let mut hash = hash_from_link(&link);
+        if let Some(h) = &hash {
+            if !is_magnet(&link) {
+                if let Some(known) = self.with(h, |e| e.link.clone()).filter(|l| !l.is_empty()) {
+                    link = known; // голый хэш — открываем как раньше, со старыми трекерами
+                }
+            }
+        }
+        let mut source = Source::Link;
+        let stored: String;
+        let mut name: Option<String> = None;
+        if is_magnet(&link) {
+            let m = Magnet::parse(&link).map_err(|e| AddError::Arg(format!("wrong link: {}", e)))?;
+            let id = m.as_id20().ok_or_else(|| AddError::Arg("wrong link: no btih".into()))?;
+            let h = hash_hex(&id);
+            let mut tr = m.trackers.clone();
+            for r in self.retrackers() {
+                if !tr.contains(&r) {
+                    tr.push(r);
+                }
+            }
+            name = m.name.clone();
+            stored = build_magnet(&h, name.as_deref(), &tr);
+            hash = Some(h);
+        } else if is_http(&link) {
+            let bytes = self.http.get(&link).send().await.and_then(|r| r.error_for_status()).map_err(|e| AddError::Other(e.to_string()))?;
+            let bytes = bytes.bytes().await.map_err(|e| AddError::Other(e.to_string()))?;
+            let t = librqbit::torrent_from_bytes(&bytes).map_err(|e| AddError::Arg(format!("wrong torrent: {}", e)))?;
+            let h = hash_hex(&t.info_hash);
+            let mut tr: Vec<String> = Vec::new();
+            for a in t.iter_announce() {
+                let s = String::from_utf8_lossy(a.as_ref()).to_string();
+                if !tr.contains(&s) {
+                    tr.push(s);
+                }
+            }
+            name = t.info.data.name.as_ref().map(|n| String::from_utf8_lossy(n.as_ref()).to_string());
+            stored = build_magnet(&h, name.as_deref(), &tr);
+            let _ = std::fs::create_dir_all(&self.meta_dir);
+            let _ = std::fs::write(self.meta_dir.join(format!("{}.torrent", h)), &bytes);
+            source = Source::Bytes(bytes);
+            hash = Some(h);
+        } else if let Some(h) = hash.clone() {
+            stored = build_magnet(&h, None, &self.retrackers());
+        } else {
+            return Err(AddError::Arg(format!("wrong link: {}", link)));
+        }
+        let hash = hash.unwrap();
+        let mut save_db = false;
+        {
+            let mut g = self.st.lock();
+            let now = self.now();
+            let e = g.entry(hash.clone()).or_insert_with(|| {
+                let mut e = Entry::new(hash.clone());
+                e.timestamp = log::unix_now();
+                e
+            });
+            e.link = stored;
+            let t = title.unwrap_or("");
+            if !t.is_empty() {
+                e.title = t.to_string();
+            }
+            if let Some(d) = data.filter(|d| !d.is_empty()) {
+                e.data = d.to_string();
+            }
+            if let Some(c) = category.filter(|c| !c.is_empty()) {
+                e.category = c.to_string();
+            }
+            if e.title.is_empty() {
+                e.title = name.clone().unwrap_or_else(|| hash.clone());
+            }
+            if save && !e.in_db {
+                e.in_db = true;
+                save_db = true;
+            } else if e.in_db && (!t.is_empty() || poster.is_some_and(|p| !p.is_empty()) || data.is_some_and(|d| !d.is_empty())) {
+                save_db = true;
+            }
+            e.last_active_ms = now;
+        }
+        if save_db {
+            self.save_db();
+        }
+        self.apply_poster(&hash, poster);
+        self.ensure_active(&hash, source);
+        Ok(hash)
+    }
+
+    /// Открыть торрент из базы (по хэшу) — для /play/хэш/номер
+    pub fn open(self: &Arc<Self>, hash: &str) -> bool {
+        let hash = hash.trim().to_lowercase();
+        if !self.exists(&hash) {
+            return false;
+        }
+        self.ensure_active(&hash, Source::Link);
+        true
+    }
+
+    fn ensure_active(self: &Arc<Self>, hash: &str, source: Source) {
+        let mut g = self.st.lock();
+        let now = self.now();
+        let Some(e) = g.get_mut(hash) else { return };
+        e.last_active_ms = now;
+        if e.open {
+            return;
+        }
+        e.open = true;
+        e.gen += 1;
+        e.error = None;
+        e.opened_ms = now;
+        e.diag.reset();
+        let gen = e.gen;
+        let gate = e.gate.clone();
+        let link = e.link.clone();
+        let me = self.clone();
+        let h = hash.to_string();
+        e.activation = Some(tokio::spawn(async move { me.activate(h, gen, gate, link, source).await }));
+    }
+
+    fn current(&self, hash: &str, gen: u64) -> bool {
+        self.st.lock().get(hash).is_some_and(|e| e.open && e.gen == gen)
+    }
+
+    async fn activate(self: Arc<Self>, hash: String, gen: u64, gate: Arc<tokio::sync::Mutex<()>>, link: String, source: Source) {
+        // Закрытие этого же торрента ещё идёт — дождаться
+        drop(gate.lock().await);
+        if !self.current(&hash, gen) {
+            return;
+        }
+        let Some(session) = self.session().cloned() else { return };
+        let mut trackers: Vec<String> = Magnet::parse(&link).map(|m| m.trackers).unwrap_or_default();
+        if self.settings.read().retrackers_mode == 1 {
+            if let Some(t) = self.trackers.get() {
+                for x in t.current().iter() {
+                    if !trackers.contains(x) {
+                        trackers.push(x.clone());
+                    }
+                }
+            }
+        }
+        let cached = std::fs::read(self.meta_dir.join(format!("{}.torrent", hash))).ok();
+        let from_cache = cached.is_some() || matches!(source, Source::Bytes(_));
+        let add = match (cached, source) {
+            (Some(b), _) => AddTorrent::from_bytes(b),
+            (None, Source::Bytes(b)) => AddTorrent::from_bytes(b),
+            (None, Source::Link) => AddTorrent::from_url(link.clone()),
+        };
+        if from_cache {
+            if let Some(e) = self.st.lock().get_mut(&hash) {
+                if e.diag.meta_ms < 0 {
+                    e.diag.meta_ms = 0;
+                }
+            }
+        }
+        self.log.add(&format!("{}: открыт{}", hash, if from_cache { "" } else { ", жду метаданные" }));
+        let opts = AddTorrentOptions {
+            overwrite: true,
+            piece_reclaim: true,
+            stream_only: true,
+            peer_limit: Some(Self::peer_limit(&self.settings.read())),
+            trackers: if trackers.is_empty() { None } else { Some(trackers) },
+            ..Default::default()
+        };
+        let res = session.add_torrent(add, Some(opts)).await;
+        let handle = match res {
+            Ok(r) => r.into_handle(),
+            Err(e) => {
+                self.fail(&hash, gen, format!("{:#}", e));
+                return;
+            }
+        };
+        let Some(handle) = handle else {
+            self.fail(&hash, gen, "no handle".into());
+            return;
+        };
+        // Пока ждали метаданные, торрент закрыли — убрать из движка
+        if !self.current(&hash, gen) {
+            let _ = session.delete(TorrentIdOrHash::Id(handle.id()), false).await;
+            self.factory.remove(&handle.info_hash());
+            return;
+        }
+        if let Err(e) = handle.wait_until_initialized().await {
+            self.fail(&hash, gen, format!("{:#}", e));
+            return;
+        }
+        self.on_info(&hash, gen, handle).await;
+    }
+
+    fn fail(&self, hash: &str, gen: u64, msg: String) {
+        let mut g = self.st.lock();
+        if let Some(e) = g.get_mut(hash) {
+            if e.gen == gen && e.open {
+                e.error = Some(msg.clone());
+                e.open = false;
+                e.activation = None;
+            }
+        }
+        drop(g);
+        self.log.add(&format!("{}: не открылся — {}", hash, msg));
+    }
+
+    async fn on_info(&self, hash: &str, gen: u64, handle: Arc<ManagedTorrent>) {
+        let Some(meta) = handle.metadata.load_full() else { return };
+        let info = &meta.info;
+        let name = info.name().map(|n| n.to_string()).unwrap_or_default();
+        let multi = info.info().files.is_some();
+        let mut files: Vec<FileStat> = Vec::new();
+        for (i, d) in info.iter_file_details().enumerate() {
+            let rel: Vec<String> = d.filename.iter_components().map(|c| c.to_string()).collect();
+            let path = if multi { format!("{}/{}", name, rel.join("/")) } else { name.clone() };
+            let fi = &meta.file_infos[i];
+            files.push(FileStat {
+                id: 0,
+                path,
+                length: d.len as i64,
+                fidx: if d.attrs().padding { None } else { Some(i) },
+                offset: fi.offset_in_torrent,
+            });
+        }
+        file_order::sort_by_path(&mut files, |f| &f.path);
+        for (i, f) in files.iter_mut().enumerate() {
+            f.id = i as i64 + 1;
+        }
+        let l = *meta.lengths();
+        let cache = self.factory.get(&handle.info_hash());
+        // Метаданные — в кэш: следующее открытие без их ожидания
+        let path = self.meta_dir.join(format!("{}.torrent", hash));
+        if !path.exists() {
+            let bytes = if !meta.torrent_bytes.is_empty() {
+                meta.torrent_bytes.to_vec()
+            } else {
+                let mut b = b"d4:info".to_vec();
+                b.extend_from_slice(&meta.info_bytes);
+                b.push(b'e');
+                b
+            };
+            if let Err(e) = std::fs::write(&path, bytes) {
+                self.log.add(&format!("{}: метаданные — {}", hash, e));
+            }
+        }
+        let count = files.len();
+        let total = l.total_length() as i64;
+        let applied = {
+            let mut g = self.st.lock();
+            let now = self.now();
+            match g.get_mut(hash) {
+                Some(e) if e.open && e.gen == gen => Some(self.apply_info(e, now, files, &name, total, &l, &handle, cache)),
+                _ => None,
+            }
+        };
+        let Some((save, meta_ms, waited)) = applied else {
+            // Пока ждали, торрент закрыли — убрать из движка
+            if let Some(s) = self.session() {
+                let _ = s.delete(TorrentIdOrHash::Id(handle.id()), false).await;
+            }
+            self.factory.remove(&handle.info_hash());
+            return;
+        };
+        if waited {
+            self.load.add("metadata", meta_ms);
+        }
+        self.log.add(&format!("{}: метаданные за {}", hash, if waited { log::sec(meta_ms) } else { "0 с (кэш)".into() }));
+        self.log.add(&format!(
+            "{}: {} — {} файл(ов), {} МБ, кусок {} КБ",
+            hash,
+            name,
+            count,
+            total >> 20,
+            l.default_piece_length() >> 10
+        ));
+        if save {
+            self.save_db();
+        }
+    }
+
+    // Под st: метаданные пришли — файлы, имя, кэш
+    #[allow(clippy::too_many_arguments)]
+    fn apply_info(
+        &self,
+        e: &mut Entry,
+        now: i64,
+        files: Vec<FileStat>,
+        name: &str,
+        total: i64,
+        l: &librqbit_core::lengths::Lengths,
+        handle: &Arc<ManagedTorrent>,
+        cache: Option<Arc<PieceCache>>,
+    ) -> (bool, i64, bool) {
+        e.files = files;
+        e.name = name.to_string();
+        e.size = total;
+        if e.title.is_empty() || e.title == e.hash {
+            e.title = name.to_string();
+        }
+        e.pl = l.default_piece_length();
+        e.handle = Some(handle.clone());
+        e.cache = cache;
+        e.activation = None;
+        let waited = e.diag.meta_ms < 0;
+        let meta_ms = now - e.opened_ms;
+        if waited {
+            e.diag.meta_ms = meta_ms;
+        }
+        let s = self.settings.read().clone();
+        Self::update_protect(e, &s);
+        (e.in_db, meta_ms, waited)
+    }
+
+    /// Дождаться метаданных (файлов) не дольше timeout
+    pub async fn wait_info(&self, hash: &str, timeout_ms: i64) -> bool {
+        let until = self.now() + timeout_ms;
+        loop {
+            {
+                let mut g = self.st.lock();
+                let now = self.now();
+                let Some(e) = g.get_mut(hash) else { return false };
+                if e.has_info() {
+                    return true;
+                }
+                if !e.open {
+                    return false;
+                }
+                e.last_active_ms = now;
+            }
+            if self.now() >= until {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    /// Закрыть торрент (в базе остаётся); не в базе — убрать из списка
+    pub async fn drop_torrent(&self, hash: &str) {
+        let hash = hash.trim().to_lowercase();
+        if !self.exists(&hash) {
+            return;
+        }
+        self.close(&hash, -1).await;
+        let mut g = self.st.lock();
+        if g.get(&hash).is_some_and(|e| !e.in_db && !e.open) {
+            g.remove(&hash);
+        }
+    }
+
+    /// Удалить торренты совсем: закрываются все сразу, база пишется один раз
+    pub async fn remove_many(&self, hashes: &[String]) {
+        let mut list: Vec<String> = hashes.iter().map(|h| h.trim().to_lowercase()).filter(|h| self.exists(h)).collect();
+        list.sort();
+        list.dedup();
+        if list.is_empty() {
+            return;
+        }
+        futures::future::join_all(list.iter().map(|h| self.close(h, -1))).await;
+        let mut in_db = false;
+        {
+            let mut g = self.st.lock();
+            for h in &list {
+                if let Some(e) = g.remove(h) {
+                    in_db |= e.in_db;
+                }
+            }
+        }
+        if in_db {
+            self.save_db();
+        }
+        if let Ok(rd) = std::fs::read_dir(&self.meta_dir) {
+            for f in rd.flatten() {
+                let n = f.file_name().to_string_lossy().to_lowercase();
+                if list.iter().any(|h| n.contains(h)) {
+                    let _ = std::fs::remove_file(f.path());
+                }
+            }
+        }
+    }
+
+    pub async fn wipe(&self) {
+        let all = self.list();
+        self.remove_many(&all).await;
+    }
+
+    /// id TMDB и сезоны (0 и None — не трогать)
+    pub fn set_tmdb(&self, hash: &str, tmdb_id: i64, seasons: Option<Vec<i64>>) {
+        if tmdb_id <= 0 && seasons.is_none() {
+            return;
+        }
+        let save = {
+            let mut g = self.st.lock();
+            let Some(e) = g.get_mut(hash) else { return };
+            if tmdb_id > 0 {
+                e.tmdb_id = tmdb_id;
+            }
+            if let Some(s) = seasons {
+                e.seasons = s;
+            }
+            e.in_db
+        };
+        if save {
+            self.save_db();
+        }
+    }
+
+    pub fn set_meta(self: &Arc<Self>, hash: &str, title: Option<&str>, poster: Option<&str>, data: Option<&str>, category: Option<&str>) {
+        let save = {
+            let mut g = self.st.lock();
+            let Some(e) = g.get_mut(hash) else { return };
+            if let Some(t) = title {
+                e.title = t.to_string();
+            }
+            if poster == Some("") {
+                e.poster = String::new();
+            }
+            if let Some(d) = data {
+                e.data = d.to_string();
+            }
+            if let Some(c) = category {
+                e.category = c.to_string();
+            }
+            e.in_db
+        };
+        if save {
+            self.save_db();
+        }
+        self.apply_poster(hash, poster);
+    }
+
+    /// Новый постер — только после проверки, в фоне; пока проверяем, остаётся прежний
+    fn apply_poster(self: &Arc<Self>, hash: &str, poster: Option<&str>) {
+        let Some(poster) = poster.filter(|p| !p.is_empty()).map(|p| p.to_string()) else { return };
+        let Some(existing) = self.with(hash, |e| e.poster.clone()) else { return };
+        if poster == existing {
+            return;
+        }
+        if !poster::valid_url(&poster) {
+            self.log.add(&format!("{}: постер отклонён — не http(s)-ссылка", hash));
+            return;
+        }
+        let me = self.clone();
+        let hash = hash.to_string();
+        tokio::spawn(async move {
+            let r = poster::check(&poster).await;
+            let accept = r.ok && (existing.is_empty() || r.verified);
+            if !accept {
+                me.log.add(&format!(
+                    "{}: постер не принят — {}{}",
+                    hash,
+                    r.reason,
+                    if existing.is_empty() { "" } else { ", оставлен прежний" }
+                ));
+                return;
+            }
+            let save = {
+                let mut g = me.st.lock();
+                let Some(e) = g.get_mut(&hash) else { return };
+                if e.poster != existing {
+                    return;
+                }
+                e.poster = poster;
+                e.in_db
+            };
+            if save {
+                me.save_db();
+            }
+        });
+    }
+
+    /// Закрыть торрент. idle_ms ≥ 0 — только если он и сейчас простаивает так долго. true — закрыт
+    async fn close(&self, hash: &str, idle_ms: i64) -> bool {
+        let Some(gate) = self.with(hash, |e| e.gate.clone()) else { return false };
+        let _g = gate.lock().await;
+        let (handle, cache, readers, activation, opened) = {
+            let mut g = self.st.lock();
+            let now = self.now();
+            let Some(e) = g.get_mut(hash) else { return false };
+            if idle_ms >= 0
+                && (!e.open || !e.readers.is_empty() || e.preloading || now < e.keep_until_ms || now - e.last_active_ms <= idle_ms)
+            {
+                return false;
+            }
+            let opened = e.open;
+            e.open = false;
+            e.gen += 1;
+            let r = (e.handle.take(), e.cache.take(), std::mem::take(&mut e.readers), e.activation.take());
+            // Файлы — без привязки к закрытому торренту
+            for f in e.files.iter_mut() {
+                f.fidx = None;
+            }
+            e.window = None;
+            e.preloading = false;
+            e.pinned_file = None;
+            (r.0, r.1, r.2, r.3, opened)
+        };
+        for r in &readers {
+            r.shut();
+        }
+        if let Some(a) = activation {
+            a.abort();
+            let _ = a.await;
+        }
+        let ih = parse_hash(hash);
+        if let Some(session) = self.session() {
+            let h = handle.clone().or_else(|| ih.and_then(|i| session.get(TorrentIdOrHash::Hash(i))));
+            if let Some(h) = h {
+                if let Err(e) = session.delete(TorrentIdOrHash::Id(h.id()), false).await {
+                    self.log.add(&format!("{}: закрытие — {:#}", hash, e));
+                }
+                self.factory.remove(&h.info_hash());
+            }
+        }
+        if let Some(c) = cache {
+            c.close();
+        }
+        if let Some(i) = ih {
+            self.factory.remove(&i);
+        }
+        if opened {
+            self.log.add(&format!("{}: закрыт", hash));
+            let now = self.now();
+            self.trim_at.store(now + TRIM_DELAY_MS, Ordering::Relaxed);
+            self.late_trim_at.store(now + LATE_TRIM_DELAY_MS, Ordering::Relaxed);
+        }
+        true
+    }
+
+    fn due(at: &AtomicI64, now: i64) -> bool {
+        let v = at.load(Ordering::Relaxed);
+        v >= 0 && now >= v && at.compare_exchange(v, -1, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+    }
+
+    // Раз в 2 с: призраки, закрытие по простою, отчёты в журнал, возврат памяти ОС
+    fn close_idle(self: &Arc<Self>) {
+        let now = self.now();
+        let mut idle: Vec<(String, i64)> = Vec::new();
+        let mut reports: Vec<String> = Vec::new();
+        let s = self.settings();
+        {
+            let mut g = self.st.lock();
+            for e in g.values_mut() {
+                if !e.readers.is_empty() {
+                    Self::expire_lingering(e, now, &s);
+                }
+                if e.open {
+                    let no_info = e.handle.is_none();
+                    let every = if no_info { 15000 } else { 30000 };
+                    if (no_info || !e.readers.is_empty()) && now - e.diag.last_report_ms >= every && now - e.opened_ms >= 10000 {
+                        e.diag.last_report_ms = now;
+                        reports.push(self.report(e, now));
+                    }
+                }
+                if !e.open || !e.readers.is_empty() || e.preloading || now < e.keep_until_ms {
+                    continue;
+                }
+                let limit = if e.handle.is_some() { s.torrent_disconnect_timeout * 1000 } else { 180000 };
+                if now - e.last_active_ms > limit {
+                    idle.push((e.hash.clone(), limit));
+                }
+            }
+        }
+        for r in reports {
+            self.log.add(&r);
+        }
+        for (hash, limit) in idle {
+            let me = self.clone();
+            tokio::spawn(async move {
+                if me.close(&hash, limit).await {
+                    let mut g = me.st.lock();
+                    if g.get(&hash).is_some_and(|e| !e.in_db && !e.open) {
+                        g.remove(&hash);
+                    }
+                }
+            });
+        }
+        if Self::due(&self.trim_at, now) | Self::due(&self.late_trim_at, now) {
+            let before = process_memory().0;
+            malloc_trim();
+            self.log.add(&format!("память после закрытия торрента: процесс {} → {} МБ", before, process_memory().0));
+        }
+    }
+
+    // Под st
+    fn report(&self, e: &Entry, now: i64) -> String {
+        let mut s = format!("{}{}{} с", e.hash, if e.handle.is_some() { ": " } else { ": без метаданных " }, (now - e.opened_ms) / 1000);
+        if let Some(h) = &e.handle {
+            let st = h.stats();
+            if let Some(live) = &st.live {
+                let p = &live.snapshot.peer_stats;
+                s += &format!(
+                    " · пиров: подключено {}, подключаются {}, ждут {}, видели {}, сидов {}, uTP {}",
+                    p.live, p.connecting, p.queued, p.seen, p.live_seeders, p.live_utp
+                );
+                s += &format!(" · {} КБ/с", live.download_speed.as_bytes() / 1024);
+            }
+            if let Some(c) = &e.cache {
+                s += &format!(", в памяти {} МБ", c.filled() >> 20);
+            }
+            if let Some(err) = &st.error {
+                s += &format!(" · ошибка: {}", err);
+            }
+        }
+        if let Some(d) = self.session().and_then(|s| s.get_dht()) {
+            s += &format!(" · DHT узлов {}", d.stats().routing_table_size);
+        }
+        s
+    }
+
+    // ==================== читатели ====================
+
+    pub fn file_by_id(&self, hash: &str, id: i64) -> Option<FileStat> {
+        self.with(hash, |e| e.files.iter().find(|f| f.id == id).cloned()).flatten()
+    }
+
+    /// Единственный файл раздачи (без заполнителей)
+    pub fn single_file(&self, hash: &str) -> Option<FileStat> {
+        self.with(hash, |e| {
+            let real: Vec<&FileStat> = e.files.iter().filter(|f| f.fidx.is_some()).take(2).collect();
+            if real.len() == 1 {
+                Some(real[0].clone())
+            } else {
+                None
+            }
+        })
+        .flatten()
+    }
+
+    pub fn real_files(&self, hash: &str) -> Vec<FileStat> {
+        self.with(hash, |e| e.files.iter().filter(|f| f.fidx.is_some()).cloned().collect()).unwrap_or_default()
+    }
+
+    /// measure — первый такой читатель задаёт замер старта
+    pub async fn open_reader(
+        &self,
+        hash: &str,
+        f: &FileStat,
+        position: i64,
+        limit: i64,
+        measure: bool,
+        preload: bool,
+    ) -> anyhow::Result<Arc<Reader>> {
+        let fidx = f.fidx.ok_or_else(|| anyhow::anyhow!("file is not open"))?;
+        let handle = self.with(hash, |e| e.handle.clone()).flatten().ok_or_else(|| anyhow::anyhow!("torrent is closed"))?;
+        let mut stream = handle.clone().stream_with_options(fidx, FileStreamOptions { lookahead_bytes: 1, background: false }).await?;
+        stream.seek(SeekFrom::Start(position.max(0) as u64)).await?;
+        let now = self.now();
+        let r = Arc::new(Reader {
+            seq: self.reader_seq.fetch_add(1, Ordering::Relaxed) + 1,
+            hash: hash.to_string(),
+            file: f.clone(),
+            pos: AtomicI64::new(position),
+            limit,
+            preload,
+            closed: AtomicBool::new(false),
+            cancel: CancellationToken::new(),
+            opened_ms: now,
+            waited: AtomicBool::new(false),
+            got_byte: AtomicBool::new(false),
+            linger_until: AtomicI64::new(0),
+            stream: Mutex::new(Some(stream)),
+        });
+        let s = self.settings();
+        let mut g = self.st.lock();
+        let Some(e) = g.get_mut(hash) else {
+            r.shut();
+            anyhow::bail!("torrent is closed");
+        };
+        if !e.handle.as_ref().is_some_and(|h| Arc::ptr_eq(h, &handle)) {
+            r.shut();
+            anyhow::bail!("torrent is closed");
+        }
+        if measure && e.diag.first_read_ms < 0 {
+            e.diag.first_read_ms = now - e.opened_ms;
+            e.diag.buffer_from = (f.offset as i64) + position;
+            e.diag.buffer_need = BUFFER_BYTES.min((f.length - position).max(0));
+        }
+        // Следующий запрос того же файла продолжает за призраком — призрак больше не нужен
+        if !preload {
+            e.readers.retain(|x| {
+                if x.linger_until.load(Ordering::Relaxed) == 0 || x.file.id != f.id {
+                    return true;
+                }
+                x.shut();
+                false
+            });
+        }
+        e.readers.push(r.clone());
+        e.last_active_ms = now;
+        Self::update_protect(e, &s);
+        Ok(r)
+    }
+
+    /// linger_ms > 0 — не убирать сразу: окно держится до следующего читателя того же файла или до срока
+    pub fn close_reader(&self, r: &Arc<Reader>, linger_ms: i64) {
+        let s = self.settings();
+        let mut g = self.st.lock();
+        let now = self.now();
+        let Some(e) = g.get_mut(&r.hash) else {
+            r.shut();
+            return;
+        };
+        if linger_ms > 0 && !r.closed.load(Ordering::SeqCst) && e.readers.iter().any(|x| Arc::ptr_eq(x, r)) {
+            r.linger_until.store(now + linger_ms, Ordering::Relaxed);
+            e.last_active_ms = now;
+            Self::update_protect(e, &s);
+            return;
+        }
+        r.shut();
+        e.readers.retain(|x| !Arc::ptr_eq(x, r));
+        e.last_active_ms = now;
+        Self::update_protect(e, &s);
+    }
+
+    // Под st: снять призраков, чей срок вышел
+    fn expire_lingering(e: &mut Entry, now: i64, s: &Settings) {
+        let before = e.readers.len();
+        e.readers.retain(|x| {
+            let l = x.linger_until.load(Ordering::Relaxed);
+            if l == 0 || now < l {
+                return true;
+            }
+            x.shut();
+            false
+        });
+        if e.readers.len() != before {
+            e.last_active_ms = now;
+            Self::update_protect(e, s);
+        }
+    }
+
+    fn ahead_pieces(s: &Settings, pl: u32) -> i64 {
+        (s.cache_size * s.reader_read_ahead / 100 / pl as i64).max(2)
+    }
+
+    fn behind_pieces(s: &Settings, pl: u32) -> i64 {
+        (s.cache_size * (100 - s.reader_read_ahead) / 100 / pl as i64).max(1)
+    }
+
+    fn piece_of(r: &Reader, pl: u32) -> i64 {
+        let pos = r.position().min((r.file.length - 1).max(0));
+        (r.file.offset as i64 + pos) / pl as i64
+    }
+
+    fn file_end_piece(f: &FileStat, pl: u32) -> i64 {
+        ((f.offset as i64 + f.length - 1).max(f.offset as i64)) / pl as i64
+    }
+
+    // Последний кусок окна: не дальше конца файла и предела читателя
+    fn window_end(r: &Reader, pl: u32, want: i64) -> i64 {
+        let mut end = Self::file_end_piece(&r.file, pl).min(want);
+        if r.limit > 0 {
+            end = end.min((r.file.offset as i64 + r.limit.min(r.file.length) - 1) / pl as i64);
+        }
+        end
+    }
+
+    // Начало и конец файла — max(кусок, 8 МБ): заголовок, индекс MKV, moov MP4
+    fn file_ends(f: &FileStat, pl: u32) -> HashSet<u32> {
+        let mut set = HashSet::new();
+        let pin = (pl as i64).max(8 << 20);
+        let (off, len) = (f.offset as i64, f.length);
+        if len <= 0 {
+            return set;
+        }
+        let pl = pl as i64;
+        let first = off / pl;
+        let last = (off + len - 1) / pl;
+        let head_end = (off + len.min(pin) - 1) / pl;
+        let tail_start = (off + (len - pin).max(0)) / pl;
+        for p in first..=head_end {
+            set.insert(p as u32);
+        }
+        for p in tail_start.max(head_end + 1)..=last {
+            set.insert(p as u32);
+        }
+        set
+    }
+
+    /// Главный читатель: последний открытый, но не предзагрузка, пока есть другие;
+    /// призрак уступает читающим, но не предзагрузке
+    fn primary_of(live: &[Arc<Reader>]) -> Option<Arc<Reader>> {
+        live.iter()
+            .min_by_key(|r| {
+                let class = if r.preload {
+                    2
+                } else if r.linger_until.load(Ordering::Relaxed) != 0 {
+                    1
+                } else {
+                    0
+                };
+                (class, -r.seq)
+            })
+            .cloned()
+    }
+
+    // Окна читателей: что не вытеснять и что качать. Под st
+    fn update_protect(e: &mut Entry, s: &Settings) {
+        let pl = e.pl;
+        let live: Vec<Arc<Reader>> = e.readers.iter().filter(|r| !r.closed.load(Ordering::Relaxed)).cloned().collect();
+        let Some(cache) = e.cache.clone() else {
+            e.window = None;
+            return;
+        };
+        if pl == 0 || live.is_empty() {
+            cache.set_protect(Vec::new(), Vec::new());
+            e.window = None;
+            return;
+        }
+        let ahead = Self::ahead_pieces(s, pl);
+        let behind = Self::behind_pieces(s, pl);
+        let primary = Self::primary_of(&live).unwrap();
+        let mut hard = Vec::new();
+        let mut soft = Vec::new();
+        for r in &live {
+            let p = Self::piece_of(r, pl);
+            let pos = r.position();
+            let left = (r.file.length - pos).max(1);
+            let lookahead;
+            if Arc::ptr_eq(r, &primary) {
+                hard.push((p - behind, Self::window_end(r, pl, p + ahead)));
+                let mut want = ahead * pl as i64;
+                if r.limit > 0 {
+                    want = want.min((r.limit - pos).max(1));
+                }
+                lookahead = want.min(left);
+            } else {
+                hard.push((p, p));
+                let next = Self::window_end(r, pl, p + 1);
+                if next > p {
+                    soft.push((p + 1, next));
+                }
+                // Качаются у него только кусок под позицией и следующий
+                let mut want = pl as i64 + 1;
+                if r.limit > 0 {
+                    want = want.min((r.limit - pos).max(1));
+                }
+                lookahead = want.min(left);
+            }
+            if let Some(st) = r.stream.lock().as_ref() {
+                st.set_lookahead(lookahead.max(1) as u64, false);
+            }
+        }
+        cache.set_protect(hard, soft);
+        if let Some(fidx) = primary.file.fidx {
+            if e.pinned_file != Some(fidx) {
+                e.pinned_file = Some(fidx);
+                cache.set_pinned(Self::file_ends(&primary.file, pl));
+            }
+        }
+        let pp = Self::piece_of(&primary, pl);
+        e.window = Some(Window {
+            primary: pp,
+            primary_end: pp.max(Self::window_end(&primary, pl, pp + ahead - 1)),
+            secondary: {
+                let mut v: Vec<i64> =
+                    live.iter().filter(|r| !Arc::ptr_eq(r, &primary)).map(|r| Self::piece_of(r, pl)).filter(|x| *x != pp).collect();
+                v.dedup();
+                v
+            },
+        });
+    }
+
+    /// Прочитать с позиции читателя (не дальше конца куска): ждёт, пока кусок
+    /// скачается. Ok(0) — конец файла, Err — прервано (читатель или торрент закрыт)
+    pub async fn read(&self, r: &Arc<Reader>, buf: &mut [u8]) -> Result<usize, ()> {
+        let pos = r.position();
+        if pos >= r.file.length {
+            return Ok(0);
+        }
+        if r.closed.load(Ordering::SeqCst) {
+            return Err(());
+        }
+        self.touch(&r.hash);
+        let want = buf.len().min((r.file.length - pos) as usize);
+        let buf = &mut buf[..want];
+        let waited = &r.waited;
+        let fut = futures::future::poll_fn(|cx| {
+            let mut g = r.stream.lock();
+            let Some(s) = g.as_mut() else { return Poll::Ready(Err(())) };
+            let mut rb = ReadBuf::new(&mut buf[..]);
+            match Pin::new(s).poll_read(cx, &mut rb) {
+                Poll::Ready(Ok(())) => Poll::Ready(Ok(rb.filled().len())),
+                Poll::Ready(Err(_)) => Poll::Ready(Err(())),
+                Poll::Pending => {
+                    waited.store(true, Ordering::Relaxed);
+                    Poll::Pending
+                }
+            }
+        });
+        let n = tokio::select! {
+            res = fut => res?,
+            _ = r.cancel.cancelled() => return Err(()),
+        };
+        if n == 0 {
+            return Ok(0);
+        }
+        let old = r.pos.fetch_add(n as i64, Ordering::Relaxed);
+        let new = old + n as i64;
+        let pl = self.with(&r.hash, |e| e.pl).unwrap_or(0);
+        if pl > 0 && (r.file.offset as i64 + old) / pl as i64 != (r.file.offset as i64 + new) / pl as i64 {
+            let s = self.settings();
+            if let Some(e) = self.st.lock().get_mut(&r.hash) {
+                Self::update_protect(e, &s);
+            }
+        }
+        if !r.got_byte.swap(true, Ordering::Relaxed) {
+            self.first_byte(r);
+        }
+        self.check_buffer(&r.hash);
+        Ok(n)
+    }
+
+    fn touch(&self, hash: &str) {
+        let now = self.now();
+        if let Some(e) = self.st.lock().get_mut(hash) {
+            e.last_active_ms = now;
+        }
+    }
+
+    // Первый байт за открытие — в замер старта, иначе (ждал данных) — в замер ожидания
+    fn first_byte(&self, r: &Reader) {
+        let now = self.now();
+        let (first, from_open) = {
+            let mut g = self.st.lock();
+            let Some(e) = g.get_mut(&r.hash) else { return };
+            let first = e.diag.first_byte_ms < 0;
+            if first {
+                e.diag.first_byte_ms = now - e.opened_ms;
+            }
+            (first, e.diag.first_byte_ms)
+        };
+        if first {
+            self.load.add("first_byte", from_open);
+            return;
+        }
+        if !r.waited.load(Ordering::Relaxed) {
+            return;
+        }
+        let wait = now - r.opened_ms;
+        self.load.add("wait", wait);
+        if wait >= SLOW_WAIT_MS {
+            self.log.add(&format!(
+                "{}: данные через {} — файл {}, с {} МБ торрента",
+                r.hash,
+                log::sec(wait),
+                r.file.id,
+                (r.file.offset as i64 + r.position()) >> 20
+            ));
+        }
+    }
+
+    // От места первого запроса скачано подряд BUFFER_BYTES — старт готов. Не чаще раза в 200 мс
+    fn check_buffer(&self, hash: &str) {
+        let now = self.now();
+        let (cache, from, need) = {
+            let mut g = self.st.lock();
+            let Some(e) = g.get_mut(hash) else { return };
+            let d = &mut e.diag;
+            if d.buffer_ms >= 0 || d.buffer_from < 0 || now < d.next_buffer_check_ms {
+                return;
+            }
+            d.next_buffer_check_ms = now + 200;
+            let Some(c) = e.cache.clone() else { return };
+            (c, d.buffer_from, d.buffer_need)
+        };
+        if need > 0 && (cache.verified_run(from as u64, need as u64) as i64) < need {
+            return;
+        }
+        let (line, buffer_ms, first_read) = {
+            let mut g = self.st.lock();
+            let Some(e) = g.get_mut(hash) else { return };
+            let d = &mut e.diag;
+            if d.buffer_ms >= 0 {
+                return;
+            }
+            d.buffer_ms = now - e.opened_ms;
+            let line = if d.start_logged {
+                None
+            } else {
+                d.start_logged = true;
+                Some(format!(
+                    "{}: старт — первый пир {} · метаданные {} · запрос данных {} · первый байт {} · {} МБ подряд {}",
+                    hash,
+                    if d.first_peer_ms >= 0 { log::sec(d.first_peer_ms) } else { "—".into() },
+                    if d.meta_ms > 0 { log::sec(d.meta_ms) } else { "из кэша".into() },
+                    log::sec(d.first_read_ms.max(0)),
+                    log::sec(d.first_byte_ms.max(0)),
+                    BUFFER_BYTES >> 20,
+                    log::sec(d.buffer_ms)
+                ))
+            };
+            (line, d.buffer_ms, d.first_read_ms)
+        };
+        self.load.add("buffer", buffer_ms);
+        if first_read >= 0 {
+            self.load.add("buffer_after_read", buffer_ms - first_read);
+        }
+        if let Some(l) = line {
+            self.log.add(&l);
+        }
+    }
+
+    /// Чтение с проверкой «хватит» каждые 250 мс ожидания
+    async fn read_until(&self, r: &Arc<Reader>, buf: &mut [u8], stop: &(dyn Fn() -> bool + Sync)) -> Result<usize, ()> {
+        loop {
+            match tokio::time::timeout(Duration::from_millis(250), self.read(r, buf)).await {
+                Ok(res) => return res,
+                Err(_) => {
+                    if stop() {
+                        return Err(());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Предзагрузка, как у TorrServer: PreloadCache % кэша — начало файла и
+    /// параллельно конец (последние max(кусок, 8 МБ)). До конца или прерывания
+    pub async fn preload(&self, hash: &str, f: &FileStat, aborted: &(dyn Fn() -> bool + Sync)) -> bool {
+        let s = self.settings();
+        let size = f.length.min(s.cache_size * s.preload_cache / 100);
+        if size <= 0 {
+            if let Some(e) = self.st.lock().get_mut(hash) {
+                e.preload_size = 0;
+                e.preloaded_bytes = 0;
+            }
+            return true;
+        }
+        let pl = self.with(hash, |e| e.pl).unwrap_or(0) as i64;
+        let tail = pl.max(8 << 20);
+        let mut head_end = size - tail;
+        if head_end < 0 {
+            head_end = size;
+        }
+        head_end = head_end.min(f.length);
+        let tail_start = f.length - tail;
+        let with_tail = tail_start > head_end;
+        if !with_tail {
+            head_end = size;
+        }
+        let total = if with_tail { head_end + (f.length - tail_start) } else { head_end };
+
+        // Конец — первым: главным должно стать начало (последний открытый)
+        let rt = if with_tail { self.open_reader(hash, f, tail_start, -1, false, true).await.ok() } else { None };
+        let rh = match self.open_reader(hash, f, 0, head_end, true, true).await {
+            Ok(r) => r,
+            Err(_) => {
+                if let Some(r) = &rt {
+                    self.close_reader(r, 0);
+                }
+                return false;
+            }
+        };
+        let stop_gen = {
+            let mut g = self.st.lock();
+            let Some(e) = g.get_mut(hash) else { return false };
+            e.preloading = true;
+            e.preload_size = total;
+            e.preloaded_bytes = 0;
+            e.preload_stop
+        };
+        let failed = AtomicBool::new(false);
+        let yielded: Mutex<Option<String>> = Mutex::new(None);
+        let head_done = AtomicI64::new(0);
+        let tail_done = AtomicI64::new(0);
+        let stop = || {
+            if failed.load(Ordering::Relaxed) {
+                return true;
+            }
+            let mut y = yielded.lock();
+            if y.is_none() {
+                *y = self.preload_yield(hash, f, stop_gen);
+            }
+            y.is_some() || aborted()
+        };
+        let report = || {
+            let v = head_done.load(Ordering::Relaxed) + tail_done.load(Ordering::Relaxed);
+            if let Some(e) = self.st.lock().get_mut(hash) {
+                e.preloaded_bytes = v;
+            }
+        };
+        let tail_job = async {
+            let Some(rt) = &rt else { return };
+            let mut buf = vec![0u8; 64 * 1024];
+            while rt.position() < f.length && !stop() {
+                let want = (buf.len() as i64).min(f.length - rt.position()) as usize;
+                match self.read_until(rt, &mut buf[..want], &stop).await {
+                    Ok(n) if n > 0 => {
+                        tail_done.store(rt.position() - tail_start, Ordering::Relaxed);
+                        report();
+                    }
+                    _ => {
+                        failed.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                }
+            }
+        };
+        let head_job = async {
+            let mut buf = vec![0u8; 64 * 1024];
+            while rh.position() < head_end && !stop() {
+                let want = (buf.len() as i64).min(head_end - rh.position()) as usize;
+                match self.read_until(&rh, &mut buf[..want], &stop).await {
+                    Ok(n) if n > 0 => {
+                        head_done.store(rh.position(), Ordering::Relaxed);
+                        report();
+                    }
+                    _ => {
+                        failed.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                }
+            }
+            // Начало готово — его читатель закрываем: конец становится главным
+            self.close_reader(&rh, 0);
+        };
+        tokio::join!(tail_job, head_job);
+        {
+            let now = self.now();
+            if let Some(e) = self.st.lock().get_mut(hash) {
+                e.preloading = false;
+                e.keep_until_ms = now + PRELOAD_KEEP_MS;
+            }
+        }
+        self.close_reader(&rh, 0);
+        if let Some(r) = &rt {
+            self.close_reader(r, 0);
+        }
+        if let Some(y) = yielded.lock().clone() {
+            self.log.add(&format!("{}: предзагрузка файла {} остановлена — {}", hash, f.id, y));
+            return true;
+        }
+        !failed.load(Ordering::Relaxed)
+    }
+
+    /// Причина остановить идущую предзагрузку: плеер этого же файла открыт дольше 10 с
+    fn preload_yield(&self, hash: &str, f: &FileStat, stop_gen: i64) -> Option<String> {
+        let now = self.now();
+        let g = self.st.lock();
+        let e = g.get(hash)?;
+        if e.preload_stop != stop_gen {
+            return Some("системе не хватает памяти".into());
+        }
+        for r in &e.readers {
+            if !r.preload
+                && !r.closed.load(Ordering::Relaxed)
+                && r.linger_until.load(Ordering::Relaxed) == 0
+                && r.file.fidx == f.fidx
+                && now - r.opened_ms >= PRELOAD_YIELD_MS
+            {
+                return Some("файл уже смотрят".into());
+            }
+        }
+        None
+    }
+
+    pub fn preloaded_bytes(&self, hash: &str) -> i64 {
+        self.with(hash, |e| e.preloaded_bytes).unwrap_or(0)
+    }
+
+    pub fn preload_size(&self, hash: &str) -> i64 {
+        self.with(hash, |e| e.preload_size).unwrap_or(0)
+    }
+
+    // ==================== состояние для API ====================
+
+    fn stat(e: &Entry) -> usize {
+        if !e.open {
+            return if e.in_db { 5 } else { 4 };
+        }
+        if e.handle.is_none() {
+            return 1;
+        }
+        if e.preloading {
+            return 2;
+        }
+        3
+    }
+
+    fn files_data(e: &Entry) -> String {
+        if e.files.is_empty() {
+            return String::new();
+        }
+        let mut w = W::new();
+        w.obj().key("TorrServer").obj().key("Files").arr();
+        for f in &e.files {
+            w.obj().pi("id", f.id).ps("path", &f.path).pi("length", f.length).end_obj();
+        }
+        w.end_arr().end_obj().end_obj().done()
+    }
+
+    /// Состояние торрента полями TorrentStatus из TorrServer MatriX
+    pub fn write_status(&self, w: &mut W, hash: &str) -> bool {
+        let g = self.st.lock();
+        let Some(e) = g.get(hash) else { return false };
+        Self::write_entry(w, e);
+        true
+    }
+
+    fn write_entry(w: &mut W, e: &Entry) {
+        let stat = Self::stat(e);
+        w.obj()
+            .ps("title", &e.title)
+            .ps("category", &e.category)
+            .ps("poster", &e.poster)
+            .ps("data", &if e.data.is_empty() { Self::files_data(e) } else { e.data.clone() })
+            .pi("timestamp", e.timestamp)
+            .ps("name", &e.name)
+            .ps("hash", &e.hash)
+            .pi("stat", stat as i64)
+            .ps("stat_string", STAT_NAMES[stat])
+            .pi("torrent_size", e.size);
+        if e.tmdb_id > 0 {
+            w.pi("tmdb_id", e.tmdb_id);
+        }
+        w.key("seasons").arr();
+        for s in &e.seasons {
+            w.int(*s);
+        }
+        w.end_arr();
+        if e.open {
+            let filled = e.cache.as_ref().map(|c| c.filled()).unwrap_or(0) as i64;
+            let (buffered, buffer_size) = match &e.cache {
+                Some(c) if !e.preloading => ((c.downloaded() + c.pinned_bytes()) as i64, e.preload_size),
+                _ => (e.preloaded_bytes, e.preload_size),
+            };
+            let stats = e.handle.as_ref().map(|h| h.stats());
+            let live = stats.as_ref().and_then(|s| s.live.as_ref());
+            let (down, up) = live.map(|l| (l.download_speed.as_bytes() as f64, l.upload_speed.as_bytes() as f64)).unwrap_or((0.0, 0.0));
+            let (queued, connecting, active, seeders) = live
+                .map(|l| {
+                    let p = &l.snapshot.peer_stats;
+                    (p.queued as i64, p.connecting as i64, p.live as i64, p.live_seeders as i64)
+                })
+                .unwrap_or((0, 0, 0, 0));
+            let (sent, received) = live.map(|l| (l.snapshot.uploaded_bytes as i64, l.snapshot.fetched_bytes as i64)).unwrap_or((0, 0));
+            w.pi("loaded_size", filled)
+                .pi("preloaded_bytes", buffered)
+                .pi("preload_size", buffer_size)
+                .pf("download_speed", down)
+                .pf("upload_speed", up)
+                .pi("total_peers", queued + connecting + active)
+                .pi("pending_peers", queued)
+                .pi("active_peers", active)
+                .pi("connected_seeders", seeders)
+                .pi("half_open_peers", connecting)
+                .pi("bytes_written", sent)
+                .pi("bytes_read", received)
+                .pi("bytes_read_data", received)
+                .pi("bytes_read_useful_data", received);
+        }
+        // Пока нет метаданных — без file_stats: Lampa ждёт файлы, пока поля нет
+        if !e.files.is_empty() {
+            w.key("file_stats").arr();
+            for f in &e.files {
+                w.obj().pi("id", f.id).ps("path", &f.path).pi("length", f.length).end_obj();
+            }
+            w.end_arr();
+        }
+        w.end_obj();
+    }
+
+    /// POST /cache — как у TorrServer (Capacity, Filled, Pieces, Readers…) и для страницы отладки
+    pub fn write_cache(&self, w: &mut W, hash: &str) -> bool {
+        let s = self.settings();
+        let g = self.st.lock();
+        let Some(e) = g.get(hash) else { return false };
+        let pl = e.pl;
+        let (ahead, behind) = if pl > 0 { (Self::ahead_pieces(&s, pl), Self::behind_pieces(&s, pl)) } else { (0, 0) };
+        struct View {
+            piece: i64,
+            end: i64,
+            file_id: i64,
+            path: String,
+            pos: i64,
+            length: i64,
+            offset: i64,
+            seq: i64,
+            primary: bool,
+        }
+        let mut readers: Vec<View> = Vec::new();
+        if pl > 0 {
+            let live: Vec<Arc<Reader>> = e.readers.iter().filter(|r| !r.closed.load(Ordering::Relaxed)).cloned().collect();
+            let primary = Self::primary_of(&live);
+            for r in &live {
+                let p = Self::piece_of(r, pl);
+                readers.push(View {
+                    piece: p,
+                    end: p.max(Self::window_end(r, pl, p + ahead - 1)),
+                    file_id: r.file.id,
+                    path: r.file.path.clone(),
+                    pos: r.position(),
+                    length: r.file.length,
+                    offset: r.file.offset as i64,
+                    seq: r.seq,
+                    primary: primary.as_ref().is_some_and(|x| Arc::ptr_eq(x, r)),
+                });
+            }
+        }
+        let pieces = e.cache.as_ref().map(|c| c.snapshot()).unwrap_or_default();
+        let cache = e.cache.clone();
+        w.obj()
+            .ps("Hash", &e.hash)
+            .pi("Capacity", cache.as_ref().map(|c| c.capacity() as i64).unwrap_or(s.cache_size))
+            .pi("Filled", cache.as_ref().map(|c| c.filled() as i64).unwrap_or(0))
+            .pi("PiecesLength", pl as i64)
+            .pi("PiecesCount", cache.as_ref().map(|c| c.piece_count as i64).unwrap_or(0))
+            .pi("ReadAheadPieces", ahead)
+            .pi("BehindPieces", behind)
+            .pi("Pinned", cache.as_ref().map(|c| c.pinned_bytes() as i64).unwrap_or(0))
+            .key("Torrent");
+        Self::write_entry(w, e);
+        // Приоритет — как у TorrServer: 5 — кусок читателя, 4 — следующий, 3 — окно вперёд
+        w.key("Pieces").obj();
+        for pc in &pieces {
+            let id = pc.id as i64;
+            let mut prio = 0;
+            for r in &readers {
+                if id == r.piece {
+                    prio = prio.max(5);
+                } else if id == r.piece + 1 {
+                    prio = prio.max(4);
+                } else if id > r.piece && id <= r.end {
+                    prio = prio.max(3);
+                }
+            }
+            w.key(&pc.id.to_string())
+                .obj()
+                .pi("Id", id)
+                .pi("Length", pc.length as i64)
+                .pi("Size", pc.size as i64)
+                .pb("Completed", pc.verified)
+                .pi("Priority", prio)
+                .end_obj();
+        }
+        w.end_obj().key("Readers").arr();
+        for r in &readers {
+            let left = (r.length - r.pos).max(0);
+            let window = (ahead * pl as i64).min(left);
+            let run = cache.as_ref().map(|c| c.verified_run((r.offset + r.pos) as u64, window as u64) as i64).unwrap_or(0);
+            let in_window = pieces.iter().filter(|p| p.verified && p.id as i64 >= r.piece && p.id as i64 <= r.end).count() as i64;
+            w.obj()
+                .pi("Start", r.piece)
+                .pi("End", r.end)
+                .pi("Reader", r.piece)
+                .pi("FileId", r.file_id)
+                .ps("Path", &r.path)
+                .pi("Pos", r.pos)
+                .pi("FileLength", r.length)
+                .pi("FileOffset", r.offset)
+                .pb("Primary", r.primary)
+                .pi("Seq", r.seq)
+                .pi("Ahead", run)
+                .pi("Window", window)
+                .pi("WindowPieces", r.end - r.piece + 1)
+                .pi("WindowReady", in_window)
+                .end_obj();
+        }
+        w.end_arr();
+        if let Some(win) = &e.window {
+            w.key("Window").obj().pi("Primary", win.primary).pi("PrimaryEnd", win.primary_end).key("Secondary").arr();
+            for x in &win.secondary {
+                w.int(*x);
+            }
+            w.end_arr().end_obj();
+        }
+        let d = &e.diag;
+        w.key("Diag").obj();
+        w.key("Start")
+            .obj()
+            .pi("FirstPeer", d.first_peer_ms)
+            .pi("Metadata", d.meta_ms)
+            .pi("FirstRead", d.first_read_ms)
+            .pi("FirstByte", d.first_byte_ms)
+            .pi("Buffer", d.buffer_ms)
+            .pi("BufferBytes", BUFFER_BYTES)
+            .end_obj();
+        if let Some(h) = &e.handle {
+            let st = h.stats();
+            w.ps("State", &format!("{:?}", st.state));
+            if let Some(live) = &st.live {
+                let p = &live.snapshot.peer_stats;
+                w.key("Peers")
+                    .obj()
+                    .pi("queued", p.queued as i64)
+                    .pi("connecting", p.connecting as i64)
+                    .pi("live", p.live as i64)
+                    .pi("tcp", p.live_tcp as i64)
+                    .pi("utp", p.live_utp as i64)
+                    .pi("seeders", p.live_seeders as i64)
+                    .pi("seen", p.seen as i64)
+                    .pi("dead", p.dead as i64)
+                    .pi("not_needed", p.not_needed as i64)
+                    .pi("steals", p.steals as i64)
+                    .end_obj();
+            }
+            if let Some(err) = &st.error {
+                w.ps("Error", err);
+            }
+        }
+        w.end_obj();
+        w.end_obj();
+        true
+    }
+
+    /// /version: brief — без входа (имя и версия)
+    pub fn write_version(&self, w: &mut W, http_port: u16, brief: bool, problem: Option<&str>) {
+        let s = self.settings();
+        let started = self.session().is_some();
+        let lan = crate::net::lan_addresses();
+        if brief || !started {
+            w.obj()
+                .ps("name", "MonoServer")
+                .ps("service", SERVICE_VERSION)
+                .ps("echo", &echo_version())
+                .ps("engine", &format!("rqbit {}", RQBIT_VERSION))
+                .ps("runtime", "Rust")
+                .pi("port", http_port as i64)
+                .pi("cache_mb", if started { s.cache_size >> 20 } else { 0 });
+            w.key("lan_ips").arr();
+            for ip in &lan {
+                w.str(ip);
+            }
+            w.end_arr();
+            w.pi("torrents", self.st.lock().len() as i64);
+            if let Some(err) = self.start_error() {
+                w.ps("error", &err);
+            } else if !started {
+                w.pb("starting", true);
+            }
+            if let Some(p) = problem {
+                w.ps("problem", p);
+            }
+            w.end_obj();
+            return;
+        }
+        let (count, active) = {
+            let g = self.st.lock();
+            (g.len(), g.values().filter(|e| e.open).count())
+        };
+        let filled = self.factory.total_filled() as i64;
+        let (rss, peak, threads) = process_memory();
+        let public = s.public_end_point().map(|p| format!("{}:{}", p.0, p.1)).unwrap_or_default();
+        w.obj()
+            .ps("name", "MonoServer")
+            .ps("service", SERVICE_VERSION)
+            .ps("echo", &echo_version())
+            .ps("engine", &format!("rqbit {}", RQBIT_VERSION))
+            .ps("runtime", "Rust")
+            .ps("arch", std::env::consts::ARCH)
+            .pi("port", http_port as i64)
+            .pi("peers_port", s.peers_listen_port)
+            .ps("public", &public);
+        w.key("lan_ips").arr();
+        for ip in &lan {
+            w.str(ip);
+        }
+        w.end_arr()
+            .pi("cache_mb", s.cache_size >> 20)
+            .pi("memory_mb", filled >> 20)
+            .pi("gc_mb", filled >> 20)
+            .pi("rss_mb", rss)
+            .pi("peak_rss_mb", peak)
+            .pi("threads", threads);
+        w.key("gc_count").arr().int(0).int(0).int(0).end_arr();
+        let dht = self
+            .session()
+            .and_then(|x| x.get_dht())
+            .map(|d| format!("Ready, узлов {}", d.stats().routing_table_size))
+            .unwrap_or_default();
+        w.pi("torrents", count as i64)
+            .pi("active", active as i64)
+            .pb("evict", true)
+            .ps("dht", &dht)
+            .ps("trackers", &self.trackers.get().map(|t| t.describe()).unwrap_or_default())
+            .pi("uptime_s", self.started.elapsed().as_secs() as i64);
+        w.key("load").obj().key("ms");
+        self.load.write(w);
+        w.end_obj();
+        if let Some(err) = self.start_error() {
+            w.ps("error", &err);
+        }
+        if let Some(p) = problem {
+            w.ps("problem", p);
+        }
+        w.end_obj();
+    }
+
+    /// Остановка: торренты закрыть (трекерам — «stopped»)
+    pub async fn stop_all(&self) {
+        let open: Vec<String> = self.st.lock().values().filter(|e| e.open).map(|e| e.hash.clone()).collect();
+        let _ = tokio::time::timeout(Duration::from_secs(5), futures::future::join_all(open.iter().map(|h| self.close(h, -1)))).await;
+    }
+}

@@ -44,11 +44,14 @@ def set_version(text, tag, version):
     return re.sub(r'(<%s\b[^>]*\bversion=")[^"]*(")' % tag, r'\g<1>' + version + r'\g<2>', text, count=1)
 
 
-def build_tpk(version, work):
-    """Собрать .tpk службы во временном каталоге; путь к нему"""
+def build_tpk(version, work, service=SERVICE, prepare=None):
+    """Собрать .tpk службы во временном каталоге; путь к нему. prepare(каталог) — до
+    сборки (rust/tools/build-tizen.py кладёт в проект Rust-сервер)"""
     proj = os.path.join(work, 'service')
     # pc/ — запуск на ПК и Linux, mono/ — для Android: в пакет не идут
-    shutil.copytree(SERVICE, proj, ignore=shutil.ignore_patterns('bin', 'obj', 'pc', 'mono'))
+    shutil.copytree(service, proj, ignore=shutil.ignore_patterns('bin', 'obj', 'pc', 'mono'))
+    if prepare:
+        prepare(proj)
     if version:
         man_path = os.path.join(proj, 'tizen-manifest.xml')
         man = open(man_path, encoding='utf-8').read()
@@ -68,7 +71,7 @@ def add_dir(z, folder, prefix):
             z.write(full, prefix + os.path.relpath(full, folder).replace(os.sep, '/'))
 
 
-def build_wgt(version, out, work):
+def build_wgt(version, out, work, service=SERVICE, prepare=None, base=BASE):
     app = os.path.join(work, 'app')
     shutil.copytree(APP, app)
     cfg_path = os.path.join(app, 'config.xml')
@@ -80,7 +83,7 @@ def build_wgt(version, out, work):
     version = re.search(r'<widget\b[^>]*\bversion="([^"]+)"', cfg).group(1)
     package = re.search(r'<tizen:application\b[^>]*\bpackage="([^"]+)"', cfg).group(1)
 
-    tpk = zipfile.ZipFile(build_tpk(version, work))
+    tpk = zipfile.ZipFile(build_tpk(version, work, service, prepare))
     # Служба — в пакете страницы: тот же package, что в config.xml
     manifest = tpk.read('tizen-manifest.xml').decode('utf-8')
     manifest = re.sub(r'(<manifest\b[^>]*\bpackage=")[^"]*(")', r'\g<1>' + package + r'\g<2>', manifest, count=1)
@@ -94,7 +97,7 @@ def build_wgt(version, out, work):
     check_xml(root_cfg, 'config.xml (корень)')
     check_xml(manifest, 'tizen-manifest.xml')
 
-    target = os.path.join(out, '%s_%s.wgt' % (BASE, version))
+    target = os.path.join(out, '%s_%s.wgt' % (base, version))
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('config.xml', root_cfg)
         z.writestr('tizen-manifest.xml', manifest)
@@ -105,7 +108,7 @@ def build_wgt(version, out, work):
                 continue
             z.writestr(info, tpk.read(n))
         add_dir(z, app, 'res/wgt/')
-    shutil.copyfile(target, os.path.join(out, BASE + '.wgt'))
+    shutil.copyfile(target, os.path.join(out, base + '.wgt'))
     print('==', target)
     return version
 

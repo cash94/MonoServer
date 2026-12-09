@@ -1,8 +1,8 @@
-// MonoServer 2.0 для Samsung Tizen: служба-обвязка. Сам сервер — Rust
-// (libmonoserver.so, rust/src/ffi.rs): грузим его в свой процесс dlopen'ом и
-// зовём monoserver_run на своей нити — это не запуск программы, которого Tizen
-// 5.5 службе не даёт. Не загрузился или упал — на 8090 отвечает сама обвязка
-// причиной (503), плюс уведомление на экране.
+// MonoServer 2.0 для Samsung Tizen 6+ (MonoServer-Tizen6.wgt): служба-обвязка.
+// Сам сервер — Rust: libmonoserver.so (rust/src/ffi.rs) в своём процессе через
+// dlopen, а не вышло — программа res/monoserver-armv7 дочерним процессом. На Tizen 5.5
+// не работает ни то, ни другое — там MonoServer-Tizen.wgt (C#, MonoTorrent).
+// Не запустился — на 8090 отвечает сама обвязка причиной (503), плюс уведомление.
 using System;
 using System.IO;
 using System.Net;
@@ -32,6 +32,11 @@ namespace MonoServerTizen
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         delegate void StopFn();
 
+        [DllImport("libc.so.6", SetLastError = true)] static extern int chmod(string path, int mode);
+        [DllImport("libc.so.6")] static extern int kill(int pid, int sig);
+
+        System.Diagnostics.Process child;
+        volatile bool stopping;
         RunFn runFn;
         StopFn stopFn;
         Thread serverThread;
@@ -44,7 +49,15 @@ namespace MonoServerTizen
             IntPtr h = LoadLibrary(out how, out error);
             if (h == IntPtr.Zero)
             {
-                Fail("MonoServer не загрузился: " + error);
+                // Запасной путь — та же служба отдельной программой (res/monoserver-armv7, статическая
+                // armv7): на Tizen 6+ запуск программ службе разрешён (exec.bin, fork, process.*)
+                string childError = StartChild();
+                if (childError == null)
+                {
+                    Tizen.Log.Info(LogTag, "библиотека не загрузилась (" + error + ") — сервер отдельной программой");
+                    return;
+                }
+                Fail("MonoServer не загрузился: " + error + "; программа: " + childError);
                 return;
             }
             try
@@ -58,8 +71,7 @@ namespace MonoServerTizen
                 return;
             }
             Tizen.Log.Info(LogTag, "libmonoserver.so: " + how);
-            // Не из пакета — сказать, каким способом (пока tpk пробный: что работает на каких Tizen)
-            if (how != "lib") ShowToast("MonoServer: библиотека загружена (" + how + ")");
+            if (how != "lib") Tizen.Log.Info(LogTag, "библиотека загружена не из пакета: " + how);
             string data = Application.Current.DirectoryInfo.Data;
             serverThread = new Thread(() =>
             {
@@ -84,7 +96,15 @@ namespace MonoServerTizen
         {
             try
             {
+                stopping = true;
                 if (stopFn != null) stopFn();
+                var c = child;
+                if (c != null)
+                {
+                    // SIGTERM — служба сохранит базу и закроет торренты; не успела — добить
+                    kill(c.Id, 15);
+                    if (!c.WaitForExit(5000)) c.Kill();
+                }
                 if (serverThread != null) serverThread.Join(5000);
                 if (fallback != null) fallback.Stop();
             }
@@ -93,6 +113,55 @@ namespace MonoServerTizen
                 Tizen.Log.Error(LogTag, "stop: " + e.Message);
             }
             base.OnTerminate();
+        }
+
+        // Сервер отдельной программой: копия res/monoserver-armv7 в данных (из пакета может не
+        // запускаться), сторож — раз в 5 с по /proc: умерла — запустить снова через 10 с.
+        // null — запущена, иначе причина
+        string StartChild()
+        {
+            try
+            {
+                string src = Path.Combine(Application.Current.DirectoryInfo.Resource, "monoserver-armv7");
+                if (!File.Exists(src)) return "нет " + src;
+                string data = Application.Current.DirectoryInfo.Data;
+                string dir = Path.Combine(data, "bin");
+                Directory.CreateDirectory(dir);
+                string exe = Path.Combine(dir, "MonoServer");
+                if (!File.Exists(exe) || new FileInfo(exe).Length != new FileInfo(src).Length || File.GetLastWriteTimeUtc(exe) < File.GetLastWriteTimeUtc(src))
+                    File.Copy(src, exe, true);
+                if (chmod(exe, 0x1ED) != 0) return "chmod: errno " + Marshal.GetLastWin32Error();
+                Launch(exe, data);
+                new Thread(() => Watch(exe, data)) { IsBackground = true, Name = "watch" }.Start();
+                return null;
+            }
+            catch (Exception e)
+            {
+                return e.Message;
+            }
+        }
+
+        void Launch(string exe, string data)
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo(exe, Port + " " + data.TrimEnd('/')) { UseShellExecute = false, WorkingDirectory = data };
+            psi.Environment["MONOSERVER_LOCAL_SETUP_CODE"] = "1";
+            child = System.Diagnostics.Process.Start(psi);
+        }
+
+        // Не WaitForExit: на Tizen 9 среда сама забирает дочерние (SIGCHLD), и .NET не узнаёт о выходе
+        void Watch(string exe, string data)
+        {
+            while (!stopping)
+            {
+                Thread.Sleep(5000);
+                var c = child;
+                if (stopping || c == null || Directory.Exists("/proc/" + c.Id)) continue;
+                Tizen.Log.Error(LogTag, "сервер (pid " + c.Id + ") завершился — перезапуск через 10 с");
+                Thread.Sleep(10000);
+                if (stopping) return;
+                try { Launch(exe, data); }
+                catch (Exception e) { Tizen.Log.Error(LogTag, "перезапуск: " + e.Message); }
+            }
         }
 
         // Способы по очереди: файл из пакета (lib/, res/), копия в данных и в /tmp, копия

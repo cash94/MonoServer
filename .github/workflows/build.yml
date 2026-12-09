@@ -1,7 +1,8 @@
 # MonoServer 2.0 (Rust, rust/). Сборка по тегу v* (git tag v2.0.0 && git push origin v2.0.0;
 # с дефисом — v2.0.0-beta1 — предрелиз): версия из тега → rust/tools/build.py (Linux glibc и
 # musl x64/arm64/arm, Windows x64 — zig; Android — NDK раннера; libmonoserver.so для
-# Tizen) → MonoServer-Tizen.tpk (rust/tools/build-tizen.py, .NET-обвязка), пакеты ASUSTOR
+# Tizen) → Samsung Tizen: MonoServer-Tizen6.wgt (6+, Rust: rust/tools/build-tizen.py) и
+# MonoServer-Tizen.wgt (ниже 6, C# и MonoTorrent: tools/build.py, service/), пакеты ASUSTOR
 # из архивов Linux, APK (Gradle). APK подписывается ключом из секретов KEYSTORE_B64,
 # KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD; без них — debug-APK.
 # Пакет для ТВ без подписи: сертификат Samsung привязан к телевизору (DUID),
@@ -54,7 +55,10 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Tizen
-        run: python3 rust/tools/build-tizen.py --so rust/target/tizen/libmonoserver.so --version "$VER"
+        run: |
+          python3 rust/tools/build-tizen.py --so rust/target/tizen/libmonoserver.so             --exe rust/target/armv7-unknown-linux-musleabihf/release/MonoServer --version "$VER"
+          python3 tools/build.py --version "$VER"
+          ls -la dist/MonoServer-Tizen*
 
       - name: ASUSTOR
         run: |
@@ -98,7 +102,7 @@ jobs:
           PRE=""
           case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" \
-            dist/MonoServer-Tizen.tpk \
+            dist/MonoServer-Tizen.wgt dist/MonoServer-Tizen6.wgt \
             dist/MonoServer-linux-x64.tar.gz dist/MonoServer-linux-arm64.tar.gz dist/MonoServer-linux-arm.tar.gz \
             dist/MonoServer-linux-musl-x64.tar.gz dist/MonoServer-linux-musl-arm64.tar.gz dist/MonoServer-linux-musl-arm.tar.gz \
             dist/MonoServer-windows-x64.zip \

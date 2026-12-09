@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  MonoServer 2.0 (Rust) для Samsung Tizen — отдельный .tpk. Служба стартует вместе
-  с телевизором (on-boot, launch_on_event), API TorrServer MatriX на :8090.
-  Тот же appid, что у службы 1.0.x, — TorrStream находит её как прежде; прежний
-  MonoServer-Tizen.wgt перед установкой удалить (порт 8090 один).
+  MonoServer 2.0 (Rust) для Samsung Tizen 6+ — служба гибрида MonoServer-Tizen6.wgt
+  (rust/tools/build-tizen.py; package при сборке заменяется на package страницы).
+  Стартует вместе с телевизором (on-boot, launch_on_event), API TorrServer MatriX на
+  :8090. Тот же appid, что у службы 1.0.x, — TorrStream находит её как прежде.
+  exec.bin, fork, process.* — запасной путь: сервер отдельной программой.
 -->
 <manifest xmlns="http://tizen.org/ns/packages" api-version="4.0" package="online.torrstream.torrserver" version="2.0.0">
     <profile name="tv" />
@@ -15,6 +16,7 @@
         <metadata key="http://samsung.com/tv/metadata/display.hidden" value="false"/>
         <metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="NotSupportSuspendDelay"/>
         <metadata key="http://samsung.com/tv/metadata/application/watchdog.set" value="16,240"/>
+        <metadata key="http://samsung.com/tv/metadata/application/read.metadata.from.hybrid.webapp"/>
         <background-category value="background-network"/>
         <app-control>
             <operation name="http://tizen.org/appcontrol/operation/launch_on_event"/>
@@ -24,6 +26,10 @@
     <privileges>
         <privilege>http://tizen.org/privilege/internet</privilege>
         <privilege>http://tizen.org/privilege/network.get</privilege>
+        <privilege>http://tizen.org/privilege/exec.bin</privilege>
+        <privilege>http://tizen.org/privilege/fork</privilege>
+        <privilege>http://tizen.org/privilege/process.info</privilege>
+        <privilege>http://tizen.org/privilege/process.start</privilege>
         <!-- уведомление на экране при ошибке запуска (org.tizen.alert-syspopup) -->
         <privilege>http://tizen.org/privilege/appmanager.launch</privilege>
     </privileges>

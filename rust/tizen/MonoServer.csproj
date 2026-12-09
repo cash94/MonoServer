@@ -1,8 +1,7 @@
 <!--
-  MonoServer 2.0 для Samsung Tizen — пакет .tpk: маленькая .NET-служба грузит
-  Rust-сервер (libmonoserver.so, armv7 soft-float) в свой процесс через dlopen —
-  программ не запускает. Сборка: python rust/tools/build-tizen.py (кладёт .so в
-  res/ и lib/ и собирает пакет).
+  MonoServer 2.0 для Samsung Tizen 6+ — служба гибрида MonoServer-Tizen6.wgt:
+  маленькая .NET-обвязка вокруг Rust-сервера (libmonoserver.so через dlopen или
+  программа res/monoserver-armv7). Сборка: python rust/tools/build-tizen.py.
 -->
 <Project Sdk="Tizen.NET.Sdk/1.1.6">
 

@@ -17,9 +17,25 @@ namespace TorrStreamTorrServer
 
         TorrServerHost host;
 
+        // glibc: не больше 4 арен (по умолчанию — по одной на нить, до 8 на ядро) и
+        // буферы от 256 КБ всегда через mmap — иначе освобождённое остаётся внутри
+        // арен и «Прочее» растёт (то же в MonoServer 2.0, rust/src/lib.rs tune_malloc)
+        [System.Runtime.InteropServices.DllImport("libc.so.6")]
+        static extern int mallopt(int param, int value);
+        const int M_MMAP_THRESHOLD = -3, M_ARENA_MAX = -8;
+
         protected override void OnCreate()
         {
             base.OnCreate();
+            try
+            {
+                mallopt(M_MMAP_THRESHOLD, 256 * 1024);
+                mallopt(M_ARENA_MAX, 4);
+            }
+            catch (Exception e)
+            {
+                Tizen.Log.Error(LogTag, "mallopt: " + e.Message);
+            }
             // Журнал службы на телевизоре не прочитать — код первого входа покажет страница пакета (app/)
             host = new TorrServerHost { LocalSetupCode = true };
             try

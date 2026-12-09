@@ -66,9 +66,11 @@
       (имена архивов прежние + linux-arm, linux-musl-arm), Windows x64/arm64 (`windows-gnu`/`gnullvm`),
       Android arm64-v8a/armeabi-v7a (NDK; программа в jniLibs как libmonoserver.so — вместо Mono
       из Termux), libmonoserver.so для Tizen (armv7 soft-float, glibc 2.17)
-- [x] Tizen — `MonoServer-Tizen.tpk` (`tizen/`, `tools/build-tizen.py`): .NET-служба грузит
-      libmonoserver.so dlopen'ом и зовёт `monoserver_run` (`src/ffi.rs`); не вышло — на 8090
-      отвечает причиной (503) и уведомление на экране. **На ТВ не проверено**, особенно 5.5
+- [x] Tizen 6+ — `MonoServer-Tizen6.wgt` (`tizen/`, `tools/build-tizen.py`, гибрид как у
+      C#-версии): .NET-служба грузит libmonoserver.so dlopen'ом (`src/ffi.rs`), не вышло —
+      запускает статическую программу armv7 дочерним процессом. **На ТВ 6+ не проверено.**
+      Tizen 5.5 не даёт ни того, ни другого («failed to map segment» для любого способа,
+      exec — EPERM) — там остаётся `MonoServer-Tizen.wgt` на C# (service/, + mallopt арен)
 - [x] ASUSTOR — прежний `tools/build-asustor.py` из архивов Linux
 - [x] CI `.github/workflows/build.yml` по тегу, предрелиз при дефисе (v2.0.0-beta1)
 - [ ] Проверить на ТВ (5.5, 6+, 9), Android, Windows
@@ -92,8 +94,8 @@
 - **/api/setup/code** (код первого входа странице приложения) — при
   `MONOSERVER_LOCAL_SETUP_CODE=1` в окружении, как сборка для Tizen.
 - **Нет:** RequestGuard (заплатка MonoTorrent), предела в 64 соединения, сторожа нити приёма.
-- **Tizen — .tpk вместо гибридного .wgt** (без страницы пакета; служба стартует с ТВ
-  и по запросу TorrStream). Тот же appid online.torrstream.torrserver.
+- **Tizen — два пакета:** 6+ — Rust (MonoServer-Tizen6.wgt), ниже 6 — C# 1.0.x
+  (MonoServer-Tizen.wgt). Тот же package и appid — ставятся поверх друг друга.
 - **Заголовки** — в виде Title-Case (hyper): `X-Monoserver`, `Transfermode.dlna.org`;
   у 204 нет `Content-Length: 0`. Имена заголовков в HTTP регистронезависимы.
 

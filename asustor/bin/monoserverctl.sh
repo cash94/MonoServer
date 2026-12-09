@@ -8,6 +8,8 @@
 #   monoserverctl.sh log       — журнал в реальном времени (Ctrl+C — выход)
 #   monoserverctl.sh code      — код первого входа в веб-интерфейс
 #   monoserverctl.sh update    — скачать последний релиз MonoServer с GitHub и перезапустить
+#   monoserverctl.sh update --beta    — новейший релиз, включая бету (предрелиз)
+#   monoserverctl.sh update --tag ТЕГ — этот релиз (например v1.0.39 — откат)
 #
 # Программа — runtime/MonoServer рядом с bin/ (из пакета или из update), данные —
 # /volume1/MonoServer (MONOSERVER_DATA — другой каталог), порт 8099 (другой — числом
@@ -235,7 +237,18 @@ cmd_update() {
         *) say "Архитектура $(uname -m) не поддерживается."; return 1 ;;
     esac
     asset="MonoServer-linux-$arch.tar.gz"
-    url="https://github.com/$REPO/releases/latest/download/$asset"
+    # --beta: новейший вместе с предрелизами (GitHub API, от новых к старым), --tag ТЕГ: этот
+    tag=""
+    case "${1:-}" in
+        --tag) tag="${2:-}"; [ -n "$tag" ] || { say "Укажите тег: $SELF update --tag v1.0.39"; return 1; } ;;
+        --beta)
+            api="https://api.github.com/repos/$REPO/releases?per_page=1"
+            if command -v curl >/dev/null 2>&1; then tag="$(curl -fsSL "$api")"; else tag="$(wget -qO- "$api")"; fi
+            tag="$(printf '%s' "$tag" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)"
+            [ -n "$tag" ] || { say "Не удалось узнать новейший релиз (GitHub API)."; return 1; } ;;
+    esac
+    if [ -n "$tag" ]; then url="https://github.com/$REPO/releases/download/$tag/$asset"
+    else url="https://github.com/$REPO/releases/latest/download/$asset"; fi
     prepare || return 1
     tmp="$DATA/.update"
     rm -rf "$tmp" && mkdir -p "$tmp" || return 1
@@ -266,8 +279,8 @@ case "${1:-}" in
     status) cmd_status ;;
     log) cmd_log ;;
     code) cmd_code ;;
-    update) cmd_update ;;
+    update) shift; cmd_update "$@" ;;
     prepare) prepare ;;
     _supervise) supervise ;;
-    *) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '2,19p' "$SELF" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

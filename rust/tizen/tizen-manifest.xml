@@ -6,7 +6,7 @@
   :8090. Тот же appid, что у службы 1.0.x, — TorrStream находит её как прежде.
   exec.bin, fork, process.* — запасной путь: сервер отдельной программой.
 -->
-<manifest xmlns="http://tizen.org/ns/packages" api-version="4.0" package="online.torrstream.torrserver" version="2.0.0">
+<manifest xmlns="http://tizen.org/ns/packages" api-version="4.0" package="online.torrstream.torrserver" version="2.0.1">
     <profile name="tv" />
     <service-application appid="online.torrstream.torrserver" exec="MonoServer.dll" multiple="false" nodisplay="false" taskmanage="false" on-boot="true" type="dotnet" launch_mode="caller">
         <label>MonoServer</label>

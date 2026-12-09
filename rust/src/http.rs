@@ -731,7 +731,7 @@ impl Http {
         let o = Self::body(req)?;
         let hash = json::get_str(&o, "hash").unwrap_or_default().trim().to_lowercase();
         let mut w = W::new();
-        if !self.engine.exists(&hash) || !self.visible(c, &hash) || !self.engine.write_cache(&mut w, &hash) {
+        if !self.engine.exists(&hash) || !self.visible(c, &hash) || !self.engine.write_cache(&mut w, &hash, json::get_bool(&o, "peers").unwrap_or(false)) {
             return Ok(self.json(req, "{}".into()));
         }
         Ok(self.json(req, w.done()))

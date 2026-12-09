@@ -1369,7 +1369,7 @@ dependencies = [
 [[package]]
 name = "librqbit"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1404,6 +1404,7 @@ dependencies = [
  "memmap2",
  "mime_guess",
  "nix",
+ "num-bigint",
  "parking_lot 0.12.5",
  "rand 0.10.4",
  "regex",
@@ -1432,7 +1433,7 @@ dependencies = [
 [[package]]
 name = "librqbit-bencode"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -1448,7 +1449,7 @@ dependencies = [
 [[package]]
 name = "librqbit-buffers"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "bytes",
  "librqbit-clone-to-owned",
@@ -1459,7 +1460,7 @@ dependencies = [
 [[package]]
 name = "librqbit-clone-to-owned"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "bytes",
 ]
@@ -1467,7 +1468,7 @@ dependencies = [
 [[package]]
 name = "librqbit-core"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1496,7 +1497,7 @@ dependencies = [
 [[package]]
 name = "librqbit-dht"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "anyhow",
  "backon",
@@ -1543,7 +1544,7 @@ dependencies = [
 [[package]]
 name = "librqbit-lsd"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "anyhow",
  "atoi",
@@ -1562,7 +1563,7 @@ dependencies = [
 [[package]]
 name = "librqbit-peer-protocol"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "anyhow",
  "bitvec",
@@ -1582,7 +1583,7 @@ dependencies = [
 [[package]]
 name = "librqbit-sha1-wrapper"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "assert_cfg",
  "aws-lc-rs",
@@ -1591,7 +1592,7 @@ dependencies = [
 [[package]]
 name = "librqbit-tracker-comms"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -1619,7 +1620,7 @@ dependencies = [
 [[package]]
 name = "librqbit-upnp"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#4cfae661e6cf47ea602cd9165317c9cd14e99709"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#5acc193dfd134cb1f7bbbd3ff39ee8a885c3f0ba"
 dependencies = [
  "anyhow",
  "bstr",
@@ -1767,7 +1768,7 @@ dependencies = [
 
 [[package]]
 name = "monoserver"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1781,6 +1782,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "percent-encoding",
  "reqwest",
+ "ring",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -1832,6 +1834,16 @@ dependencies = [
  "num-integer",
  "num-iter",
  "num-rational",
+ "num-traits",
+]
+
+[[package]]
+name = "num-bigint"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
+dependencies = [
+ "num-integer",
  "num-traits",
 ]
 

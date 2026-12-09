@@ -1109,16 +1109,23 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
       if (p.Encryption && p.Encryption !== 'None' && p.Encryption !== 'PlainText') flags.push(p.Encryption);
       html += '<tr><td class="mono">' + esc(p.Address) + '</td><td class="hide-sm">' + esc(p.Client) + '</td>' +
         '<td class="num">' + speed(p.Down) + '</td><td class="num">' + speed(p.Up) + '</td><td class="num hide-sm">' + bytes(p.Received) + '</td>' +
-        '<td class="num">' + (+p.Have || 0).toFixed(0) + '%</td><td class="num hide-sm">' + p.Requests + '</td><td class="hide-sm muted">' + esc(flags.join(', ')) + '</td></tr>';
+        '<td class="num">' + (+p.Have || 0).toFixed(0) + '%</td><td class="num hide-sm">' + (p.Requests != null ? p.Requests : '') + '</td><td class="hide-sm muted">' + esc(flags.join(', ')) + '</td></tr>';
     }
     return html + '</tbody></table></div>';
   }
 
   function diagBlock(d) {
     if (!d) return '';
-    var f = d.Found || {}, html = '<div class="muted" style="margin-top:10px;font-size:12px">Найдено пиров: трекеры ' + f.tracker + ', DHT ' + f.dht + ', PEX ' + f.pex + ', локальная сеть ' + f.lpd;
-    html += '<br>Медленных пиров заменено: ' + (d.RotationSupported === false ? 'недоступно (нет внутренностей MonoTorrent)' : (d.Rotated || 0));
-    html += '<br>Запас адресов службы: известно ' + (d.PoolKnown || 0) + ', ещё не опробовано ' + (d.PoolExtra || 0) + ', подложено в движок ' + (d.PoolFed || 0);
+    var f = d.Found || {}, html = '<div class="muted" style="margin-top:10px;font-size:12px">';
+    if (d.Found) {
+      html += 'Найдено пиров: трекеры ' + (f.tracker || 0) + ', DHT ' + (f.dht || 0) + ', PEX ' + (f.pex || 0) + ', локальная сеть ' + (f.lpd || 0);
+      if (f.incoming != null) html += ', входящие ' + f.incoming + (f.incoming_encrypted ? ' (с шифрованием ' + f.incoming_encrypted + ')' : '');
+      if (f.outgoing_encrypted) html += '<br>Пиров, принявших только шифрование: ' + f.outgoing_encrypted;
+    } else html += 'Найдено пиров: —';
+    var p = d.Peers;
+    if (p && p.seen != null) html += '<br>Пиры движка: известно ' + p.seen + ', подключено ' + p.live + ' (сидов ' + p.seeders + ', uTP ' + p.utp + '), подключаются ' + p.connecting + ', ждут ' + p.queued + ', не ответили ' + p.dead;
+    if (d.Rotated != null || d.RotationSupported != null) html += '<br>Медленных пиров заменено: ' + (d.RotationSupported === false ? 'недоступно (нет внутренностей MonoTorrent)' : (d.Rotated || 0));
+    if (d.PoolKnown != null) html += '<br>Запас адресов службы: известно ' + (d.PoolKnown || 0) + ', ещё не опробовано ' + (d.PoolExtra || 0) + ', подложено в движок ' + (d.PoolFed || 0);
     var st = d.Start;
     if (st) {
       var sec = function (ms) { return ms < 0 ? '—' : (ms / 1000).toFixed(1).replace('.', ',') + ' с'; };

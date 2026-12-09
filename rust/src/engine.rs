@@ -15,7 +15,7 @@ use librqbit::limits::LimitsConfig;
 use librqbit::storage::StorageFactoryExt;
 use librqbit::{
     AddTorrent, AddTorrentOptions, FileStream, FileStreamOptions, ListenerMode, ListenerOptions, Magnet,
-    ManagedTorrent, Session, SessionOptions,
+    ManagedTorrent, PeerStatsFilter, PeerStatsFilterState, Session, SessionOptions,
 };
 use parking_lot::{Mutex, RwLock};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -295,6 +295,8 @@ pub struct Engine {
     trim_at: AtomicI64,
     late_trim_at: AtomicI64,
     http: reqwest::Client,
+    /// Для скорости пиров в /cache: «хэш адрес» → (получено, отдано, когда)
+    peer_rates: Mutex<HashMap<String, (u64, u64, Instant)>>,
 }
 
 fn hash_hex(id: &Id20) -> String {
@@ -443,6 +445,7 @@ impl Engine {
             start_error: Mutex::new(None),
             trim_at: AtomicI64::new(-1),
             late_trim_at: AtomicI64::new(-1),
+            peer_rates: Mutex::new(HashMap::new()),
             http: crate::net::http_client().timeout(Duration::from_secs(30)).build().unwrap_or_default(),
         })
     }
@@ -873,7 +876,10 @@ impl Engine {
                 }
             }
         }
-        let cached = std::fs::read(self.meta_dir.join(format!("{}.torrent", hash))).ok();
+        // C#-версия (1.x) клала метаданные под хэшем в верхнем регистре
+        let cached = std::fs::read(self.meta_dir.join(format!("{}.torrent", hash)))
+            .or_else(|_| std::fs::read(self.meta_dir.join(format!("{}.torrent", hash.to_uppercase()))))
+            .ok();
         let from_cache = cached.is_some() || matches!(source, Source::Bytes(_));
         let add = match (cached, source) {
             (Some(b), _) => AddTorrent::from_bytes(b),
@@ -914,11 +920,35 @@ impl Engine {
             self.factory.remove(&handle.info_hash());
             return;
         }
+        self.watch_first_peer(&hash, gen, handle.clone());
         if let Err(e) = handle.wait_until_initialized().await {
             self.fail(&hash, gen, format!("{:#}", e));
             return;
         }
         self.on_info(&hash, gen, handle).await;
+    }
+
+    /// «Первый пир» для замера старта: когда подключился первый (до минуты)
+    fn watch_first_peer(self: &Arc<Self>, hash: &str, gen: u64, handle: Arc<ManagedTorrent>) {
+        let me = self.clone();
+        let hash = hash.to_string();
+        tokio::spawn(async move {
+            for _ in 0..1200 {
+                {
+                    let mut g = me.st.lock();
+                    let Some(e) = g.get_mut(&hash) else { return };
+                    if e.gen != gen || !e.open || e.diag.first_peer_ms >= 0 {
+                        return;
+                    }
+                    let live = handle.stats().live.map(|l| l.snapshot.peer_stats.live).unwrap_or(0);
+                    if live > 0 {
+                        e.diag.first_peer_ms = me.now() - e.opened_ms;
+                        return;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
     }
 
     fn fail(&self, hash: &str, gen: u64, msg: String) {
@@ -1035,6 +1065,10 @@ impl Engine {
         let meta_ms = now - e.opened_ms;
         if waited {
             e.diag.meta_ms = meta_ms;
+            // Метаданные пришли от пира — значит, он был не позже
+            if e.diag.first_peer_ms < 0 {
+                e.diag.first_peer_ms = meta_ms;
+            }
         }
         let s = self.settings.read().clone();
         Self::update_protect(e, &s);
@@ -1397,6 +1431,16 @@ impl Engine {
             if let Some(err) = &st.error {
                 s += &format!(" · ошибка: {}", err);
             }
+        }
+        if let Some(d) = e.handle.as_ref().and_then(|h| self.session().and_then(|s| s.torrent_discovery(&h.info_hash()))) {
+            let f = d.counts();
+            s += &format!(
+                " · найдено: трекеры {}, DHT {}, PEX {}, сеть {}, входящие {} (с шифрованием {}), исходящих только с шифрованием {}",
+                f.tracker, f.dht, f.pex, f.lsd, f.incoming, f.incoming_encrypted, f.outgoing_encrypted
+            );
+            let tr = tracker_lines(&d.trackers());
+            let ok = tr.iter().filter(|(_, t)| t.starts_with("ок")).count();
+            s += &format!(" · трекеры ответили {} из {}", ok, tr.len());
         }
         if let Some(d) = self.session().and_then(|s| s.get_dht()) {
             s += &format!(" · DHT узлов {}", d.stats().routing_table_size);
@@ -2042,19 +2086,19 @@ impl Engine {
             let stats = e.handle.as_ref().map(|h| h.stats());
             let live = stats.as_ref().and_then(|s| s.live.as_ref());
             let (down, up) = live.map(|l| (l.download_speed.as_bytes() as f64, l.upload_speed.as_bytes() as f64)).unwrap_or((0.0, 0.0));
-            let (queued, connecting, active, seeders) = live
+            let (queued, connecting, active, seeders, seen) = live
                 .map(|l| {
                     let p = &l.snapshot.peer_stats;
-                    (p.queued as i64, p.connecting as i64, p.live as i64, p.live_seeders as i64)
+                    (p.queued as i64, p.connecting as i64, p.live as i64, p.live_seeders as i64, p.seen as i64)
                 })
-                .unwrap_or((0, 0, 0, 0));
+                .unwrap_or((0, 0, 0, 0, 0));
             let (sent, received) = live.map(|l| (l.snapshot.uploaded_bytes as i64, l.snapshot.fetched_bytes as i64)).unwrap_or((0, 0));
             w.pi("loaded_size", filled)
                 .pi("preloaded_bytes", buffered)
                 .pi("preload_size", buffer_size)
                 .pf("download_speed", down)
                 .pf("upload_speed", up)
-                .pi("total_peers", queued + connecting + active)
+                .pi("total_peers", seen.max(queued + connecting + active)) // как у TorrServer: все известные адреса
                 .pi("pending_peers", queued)
                 .pi("active_peers", active)
                 .pi("connected_seeders", seeders)
@@ -2076,7 +2120,7 @@ impl Engine {
     }
 
     /// POST /cache — как у TorrServer (Capacity, Filled, Pieces, Readers…) и для страницы отладки
-    pub fn write_cache(&self, w: &mut W, hash: &str) -> bool {
+    pub fn write_cache(&self, w: &mut W, hash: &str, with_peers: bool) -> bool {
         let s = self.settings();
         let g = self.st.lock();
         let Some(e) = g.get(hash) else { return false };
@@ -2212,10 +2256,74 @@ impl Engine {
             if let Some(err) = &st.error {
                 w.ps("Error", err);
             }
+            if let Some(d) = self.session().and_then(|s| s.torrent_discovery(&h.info_hash())) {
+                let f = d.counts();
+                w.key("Found")
+                    .obj()
+                    .pi("tracker", f.tracker as i64)
+                    .pi("dht", f.dht as i64)
+                    .pi("pex", f.pex as i64)
+                    .pi("lpd", f.lsd as i64)
+                    .pi("incoming", f.incoming as i64)
+                    .pi("incoming_encrypted", f.incoming_encrypted as i64)
+                    .pi("outgoing_encrypted", f.outgoing_encrypted as i64)
+                    .end_obj();
+                w.key("Trackers").obj();
+                for (name, text) in tracker_lines(&d.trackers()) {
+                    w.ps(&name, &text);
+                }
+                w.end_obj();
+            }
         }
         w.end_obj();
+        if with_peers {
+            self.write_peers(w, e);
+        }
         w.end_obj();
         true
+    }
+
+    /// Подключённые пиры — для таблицы на странице кэша
+    fn write_peers(&self, w: &mut W, e: &Entry) {
+        let Some(live) = e.handle.as_ref().and_then(|h| h.live()) else { return };
+        let snap = live.per_peer_stats_snapshot(PeerStatsFilter { state: PeerStatsFilterState::Live });
+        let now = Instant::now();
+        let mut rates = self.peer_rates.lock();
+        rates.retain(|_, v| now.duration_since(v.2) < Duration::from_secs(120));
+        let mut list: Vec<(String, f64, f64, &librqbit::PeerStats)> = snap
+            .peers
+            .iter()
+            .map(|(addr, p)| {
+                let key = format!("{} {}", e.hash, addr);
+                let (got, sent) = (p.counters.fetched_bytes, p.counters.uploaded_bytes);
+                let (down, up) = match rates.get(&key) {
+                    Some((g0, s0, t0)) => {
+                        let dt = now.duration_since(*t0).as_secs_f64().max(0.001);
+                        (got.saturating_sub(*g0) as f64 / dt, sent.saturating_sub(*s0) as f64 / dt)
+                    }
+                    None => (0.0, 0.0),
+                };
+                rates.insert(key, (got, sent, now));
+                (addr.clone(), down, up, p)
+            })
+            .collect();
+        list.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then(b.3.counters.fetched_bytes.cmp(&a.3.counters.fetched_bytes)));
+        w.key("Peers").arr();
+        for (addr, down, up, p) in list {
+            let have = if p.total_pieces > 0 { p.have_pieces as f64 * 100.0 / p.total_pieces as f64 } else { 0.0 };
+            w.obj()
+                .ps("Address", &addr)
+                .ps("Client", p.client_name.as_deref().unwrap_or(""))
+                .pf("Down", down)
+                .pf("Up", up)
+                .pi("Received", p.counters.fetched_bytes as i64)
+                .pf("Have", have)
+                .pb("Seeder", p.seeder)
+                .pb("Incoming", p.counters.incoming_connections > 0 && p.counters.connections == 0)
+                .ps("Transport", match p.conn_kind { Some(librqbit::ConnectionKind::Utp) => "uTP", _ => "TCP" })
+                .end_obj();
+        }
+        w.end_arr();
     }
 
     /// /version: brief — без входа (имя и версия)
@@ -2306,4 +2414,52 @@ impl Engine {
         let open: Vec<String> = self.st.lock().values().filter(|e| e.open).map(|e| e.hash.clone()).collect();
         let _ = tokio::time::timeout(Duration::from_secs(5), futures::future::join_all(open.iter().map(|h| self.close(h, -1)))).await;
     }
+}
+
+/// Трекеры для показа: без пути и параметров (там бывают ключи-пасскеи),
+/// «хост[:порт]» → «ок, пиров N, сидов M» или «ошибка: …»
+fn tracker_lines(list: &[(String, librqbit::TrackerStatus)]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (url, t) in list {
+        let rest = url.split_once("://").map(|x| x.1).unwrap_or(url);
+        let host = rest.split(['/', '?']).next().unwrap_or(rest);
+        let mut name = if url.starts_with("http://") { host.trim_end_matches(":80").to_string() } else { host.to_string() };
+        if out.iter().any(|(n, _)| *n == name) {
+            let base = name.clone();
+            let mut i = 2;
+            while out.iter().any(|(n, _)| *n == name) {
+                name = format!("{} ({})", base, i);
+                i += 1;
+            }
+        }
+        let text = if t.ok {
+            match t.seeders.filter(|sd| *sd > 0) {
+                Some(sd) => format!("ок, пиров {}, сидов {}", t.peers, sd),
+                None => format!("ок, пиров {}", t.peers),
+            }
+        } else {
+            format!("ошибка: {}", short_tracker_error(t.error.as_deref().unwrap_or("")))
+        };
+        out.push((name, text));
+    }
+    out
+}
+
+/// Ошибка трекера коротко: без URL запроса (там info_hash и peer_id)
+fn short_tracker_error(e: &str) -> String {
+    let l = e.to_lowercase();
+    if l.contains("dns") || l.contains("lookup") || l.contains("zero addresses") {
+        return "адрес не найден (DNS)".into();
+    }
+    if l.contains("timeout") || l.contains("timed out") || l.contains("deadline") {
+        return "нет ответа".into();
+    }
+    if let Some(i) = e.find("Failure reason: ") {
+        return e[i + 16..].chars().take(80).collect();
+    }
+    if l.contains("connection refused") {
+        return "соединение отклонено".into();
+    }
+    let tail = e.rsplit(": ").next().unwrap_or(e);
+    tail.chars().take(80).collect()
 }

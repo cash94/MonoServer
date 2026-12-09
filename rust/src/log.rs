@@ -1,5 +1,7 @@
-// Журнал: строки «HH:mm:ss текст» — в консоль и в кольцо последних 2000 (GET /log)
+// Журнал: строки «HH:mm:ss текст» — в консоль, в кольцо последних 2000 (GET /log)
+// и в файл (logfile.rs), когда он подключён
 use crate::json::W;
+use crate::logfile::LogFile;
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -8,7 +10,7 @@ use std::time::SystemTime;
 const MAX: usize = 2000;
 
 #[derive(Clone)]
-pub struct Log(Arc<Mutex<Ring>>);
+pub struct Log(Arc<Mutex<Ring>>, Arc<std::sync::OnceLock<Arc<LogFile>>>);
 
 struct Ring {
     lines: VecDeque<(i64, String)>,
@@ -17,12 +19,23 @@ struct Ring {
 
 impl Log {
     pub fn new() -> Log {
-        Log(Arc::new(Mutex::new(Ring { lines: VecDeque::new(), seq: 0 })))
+        Log(Arc::new(Mutex::new(Ring { lines: VecDeque::new(), seq: 0 })), Arc::new(std::sync::OnceLock::new()))
+    }
+
+    pub fn set_file(&self, f: Arc<LogFile>) {
+        let _ = self.1.set(f);
+    }
+
+    pub fn file(&self) -> Option<&Arc<LogFile>> {
+        self.1.get()
     }
 
     pub fn add(&self, text: &str) {
         let line = format!("{} {}", hh_mm_ss(SystemTime::now()), text);
         println!("{}", line);
+        if let Some(f) = self.1.get() {
+            f.add(text);
+        }
         let mut g = self.0.lock();
         g.seq += 1;
         let seq = g.seq;

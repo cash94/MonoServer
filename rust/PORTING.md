@@ -35,7 +35,7 @@
 - [x] DHT с сохранением узлов (dht.json) — холодный старт быстрее
 - [ ] MSE/PE (шифрование пиров) — PR ikatson/rqbit#633, перенести в форк
 
-### 2. API TorrServer MatriX — готово, кроме учётных записей
+### 2. API TorrServer MatriX — готово
 
 - [x] /echo /version /torrents (add get set rem drop wipe list) /stream (play stat m3u preload save)
       /play /cache /settings (get set def) /download /viewed /shutdown /log
@@ -43,12 +43,22 @@
       `transferMode.dlna.org`, X-MonoServer
 - [x] Сравнение с C# 1.0.39: `tools/compare_api.py` — совпадает всё, кроме намеренного (ниже)
 
-### 3. Учётные записи и админка — впереди
+### 3. Учётные записи и админка — готово
 
-- [ ] Роли, ключи, Basic, ?token, cookie, local.key, код первого админа
-- [ ] Трафик, домашняя сеть, блокировка адресов, мастер/узлы (302), журнал в файле
-- [ ] Все /api/* (в т. ч. /api/streams), owners в списке админа
-- [ ] Хранилище monoserver.json (как на Tizen) + разовый импорт из LiteDB monoserver.db
+- [x] Роли, ключи, Basic (кэш 10 мин), Bearer, ?token, cookie ms_session, local.key,
+      код первого входа (журнал + setup-code.txt), 10 неверных за 10 мин — 429
+- [x] Свой список торрентов у каждого пользователя поверх общего движка, «открытые без
+      базы», owners в списке админа, сверка db.json со списками при запуске
+- [x] Трафик (HTTP по пользователям, BitTorrent из счётчиков сессии rqbit), домашняя сеть
+      без входа, блокировка адресов (blocked-ips.txt), мастер/узлы (302 с подписью
+      HMAC-SHA256, опрос /api/node/status), журнал запросов и сводка сканеров
+- [x] Все /api/* (info login logout setup setup/code me node/status users traffic streams
+      access master torrents blocklist)
+- [x] Журнал в файле: log/current.log, previous.log, /log?prev, «прошлый запуск оборвался»
+- [x] Хранилище monoserver.json (формат JsonAccountsStore, .bak) + разовый импорт из
+      LiteDB monoserver.db (`litedb.rs`: страницы, BSON, журнал -log.db; файл не трогается)
+- [x] Сверка с C# 1.0.39: `tools/compare_auth.py` — 76 проверок, различий 0; импорт настоящей
+      monoserver.db — пароли C# подходят (PBKDF2-SHA1 20000); Rust-мастер → C#-узел — подпись принята
 
 ### 4. Сборки — впереди
 
@@ -69,6 +79,11 @@
 - **Нет:** веб-сидов из magnet (rqbit их не качает), сохранённых пиров (SavedPeers),
   повторных анонсов при нехватке пиров (Boost), uTP поверх общего с DHT сокета,
   BEP 55 (holepunch), своего PEX — у rqbit свои PEX и uTP.
+- **База пользователей — monoserver.json на всех платформах** (как на Tizen), не LiteDB.
+  monoserver.db при первом запуске переносится и остаётся на месте (откат на 1.0.x возможен).
+- **/api/setup/code** (код первого входа странице приложения) — при
+  `MONOSERVER_LOCAL_SETUP_CODE=1` в окружении, как сборка для Tizen.
+- **Нет:** RequestGuard (заплатка MonoTorrent), предела в 64 соединения, сторожа нити приёма.
 - **Заголовки** — в виде Title-Case (hyper): `X-Monoserver`, `Transfermode.dlna.org`;
   у 204 нет `Content-Length: 0`. Имена заголовков в HTTP регистронезависимы.
 

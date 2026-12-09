@@ -1,6 +1,7 @@
 // Движок: торренты на rqbit, кэш в памяти (cache.rs), читатели и предзагрузка —
 // как TorrEngine.cs у C#-версии (окно главного читателя, призраки 15 с,
 // закрытие по простою, база db.json, метаданные в cache/metadata)
+use crate::accounts::{TorrentRef, UserTorrent};
 use crate::cache::{CacheFactory, PieceCache};
 use crate::file_order;
 use crate::json::{self, W};
@@ -1068,9 +1069,76 @@ impl Engine {
         }
     }
 
-    pub async fn wipe(&self) {
-        let all = self.list();
-        self.remove_many(&all).await;
+    // ==================== для пользователей (accounts.rs) ====================
+
+    /// Торрент для записи в список пользователя
+    pub fn info(&self, hash: &str) -> Option<TorrentRef> {
+        self.with(hash, |e| TorrentRef {
+            hash: e.hash.clone(),
+            link: e.link.clone(),
+            title: e.title.clone(),
+            category: e.category.clone(),
+            tmdb_id: e.tmdb_id,
+            seasons: e.seasons.clone(),
+        })
+    }
+
+    /// Торрент из списка пользователя — в базу движка, если его там нет
+    /// (db.json потерян или торрент снимали из базы): иначе список не покажет файлы
+    pub fn remember(&self, t: &UserTorrent) -> bool {
+        if t.hash.len() != 40 {
+            return false;
+        }
+        let save = {
+            let mut g = self.st.lock();
+            let e = g.entry(t.hash.clone()).or_insert_with(|| {
+                let mut e = Entry::new(t.hash.clone());
+                e.link = if t.link.is_empty() { build_magnet(&t.hash, None, &[]) } else { t.link.clone() };
+                e.title = t.title.clone();
+                e.timestamp = t.timestamp;
+                e.tmdb_id = t.tmdb_id;
+                e.seasons = t.seasons.clone();
+                e.category = t.category.clone();
+                e
+            });
+            !std::mem::replace(&mut e.in_db, true)
+        };
+        if save {
+            self.save_db();
+        }
+        true
+    }
+
+    /// Торрент больше ни у кого в списке, но его смотрят: из базы движка —
+    /// закроется сам, когда досмотрят, как торрент без «в базу»
+    pub fn unsave(&self, hash: &str) {
+        let save = {
+            let mut g = self.st.lock();
+            let Some(e) = g.get_mut(hash) else { return };
+            let was = std::mem::replace(&mut e.in_db, false);
+            if !e.open {
+                g.remove(hash);
+            }
+            was
+        };
+        if save {
+            self.save_db();
+        }
+    }
+
+    /// Трафик BitTorrent с запуска: (принято, отдано)
+    pub fn bt_totals(&self) -> (i64, i64) {
+        match self.session() {
+            Some(s) => {
+                let c = s.stats_snapshot().counters;
+                (c.fetched_bytes as i64, c.uploaded_bytes as i64)
+            }
+            None => (0, 0),
+        }
+    }
+
+    pub fn open_count(&self) -> usize {
+        self.st.lock().values().filter(|e| e.open).count()
     }
 
     /// id TMDB и сезоны (0 и None — не трогать)
@@ -1881,34 +1949,51 @@ impl Engine {
     }
 
     /// Состояние торрента полями TorrentStatus из TorrServer MatriX
-    pub fn write_status(&self, w: &mut W, hash: &str) -> bool {
+    /// Состояние; own — торрент в списке пользователя (его название, data, TMDB),
+    /// owners — у кого в списке (админу)
+    pub fn write_status(&self, w: &mut W, hash: &str, own: Option<&UserTorrent>, owners: Option<&[String]>) -> bool {
         let g = self.st.lock();
         let Some(e) = g.get(hash) else { return false };
-        Self::write_entry(w, e);
+        Self::write_entry(w, e, own, owners);
         true
     }
 
-    fn write_entry(w: &mut W, e: &Entry) {
-        let stat = Self::stat(e);
+    fn write_entry(w: &mut W, e: &Entry, own: Option<&UserTorrent>, owners: Option<&[String]>) {
+        let mut stat = Self::stat(e);
+        // Торрент в списке пользователя — для него «в базе», даже если движок его не хранит
+        if own.is_some() && stat == 4 {
+            stat = 5;
+        }
+        let title = own.map(|o| o.title.as_str()).filter(|t| !t.is_empty()).unwrap_or(&e.title);
+        let data = own.map(|o| o.data.as_str()).unwrap_or(&e.data);
         w.obj()
-            .ps("title", &e.title)
-            .ps("category", &e.category)
+            .ps("title", title)
+            .ps("category", own.map(|o| o.category.as_str()).unwrap_or(&e.category))
             .ps("poster", &e.poster)
-            .ps("data", &if e.data.is_empty() { Self::files_data(e) } else { e.data.clone() })
-            .pi("timestamp", e.timestamp)
+            .ps("data", &if data.is_empty() { Self::files_data(e) } else { data.to_string() })
+            .pi("timestamp", own.map(|o| o.timestamp).unwrap_or(e.timestamp))
             .ps("name", &e.name)
             .ps("hash", &e.hash)
             .pi("stat", stat as i64)
             .ps("stat_string", STAT_NAMES[stat])
             .pi("torrent_size", e.size);
-        if e.tmdb_id > 0 {
-            w.pi("tmdb_id", e.tmdb_id);
+        let tmdb_id = own.map(|o| o.tmdb_id).filter(|t| *t > 0).unwrap_or(e.tmdb_id);
+        if tmdb_id > 0 {
+            w.pi("tmdb_id", tmdb_id);
         }
+        let seasons = own.map(|o| &o.seasons).filter(|s| !s.is_empty()).unwrap_or(&e.seasons);
         w.key("seasons").arr();
-        for s in &e.seasons {
+        for s in seasons {
             w.int(*s);
         }
         w.end_arr();
+        if let Some(list) = owners {
+            w.key("owners").arr();
+            for o in list {
+                w.str(o);
+            }
+            w.end_arr();
+        }
         if e.open {
             let filled = e.cache.as_ref().map(|c| c.filled()).unwrap_or(0) as i64;
             let (buffered, buffer_size) = match &e.cache {
@@ -2000,7 +2085,7 @@ impl Engine {
             .pi("BehindPieces", behind)
             .pi("Pinned", cache.as_ref().map(|c| c.pinned_bytes() as i64).unwrap_or(0))
             .key("Torrent");
-        Self::write_entry(w, e);
+        Self::write_entry(w, e, None, None);
         // Приоритет — как у TorrServer: 5 — кусок читателя, 4 — следующий, 3 — окно вперёд
         w.key("Pieces").obj();
         for pc in &pieces {

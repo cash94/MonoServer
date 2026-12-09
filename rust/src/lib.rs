@@ -28,6 +28,7 @@ pub const DEFAULT_PORT: u16 = 8090;
 
 /// Служба целиком до `stop`; код выхода (1 — порт занят)
 pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl std::future::Future<Output = ()>) -> i32 {
+    tune_malloc();
     let log = log::Log::new();
     if let Err(e) = std::fs::create_dir_all(&data) {
         log.add(&format!("каталог данных {}: {}", data.display(), e));
@@ -118,6 +119,20 @@ pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl st
     file.flush();
     0
 }
+
+// glibc: буферы кусков (у раздач фильмов 4–16 МБ) — всегда через mmap. Иначе порог mmap
+// после первого освобождения сам растёт до размера куска, куски ложатся в арены, и после
+// закрытия торрента сотни МБ остаются свободными внутри арен (malloc_trim отдаёт не всё):
+// на VPS 220 МБ при занятых 3 МБ. Арен — не больше 4 (было 24 — по одной на нить)
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn tune_malloc() {
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 256 * 1024);
+        libc::mallopt(libc::M_ARENA_MAX, 4);
+    }
+}
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn tune_malloc() {}
 
 // Базы движка и пользователей — заодно: торрент в db.json, но ни у кого в списке
 // (прежние версии, одна база на всех) — admin; в списке пользователя, но не в

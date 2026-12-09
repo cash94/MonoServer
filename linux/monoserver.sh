@@ -194,7 +194,8 @@ download() {
     case "$(uname -m)" in
         x86_64|amd64) arch=x64 ;;
         aarch64|arm64) arch=arm64 ;;
-        *) echo "Архитектура $(uname -m) не поддерживается: есть сборки для x86_64 и aarch64 (64-битная ARM)." >&2; return 1 ;;
+        armv7*) arch=arm ;;   # с 2.0 (Rust)
+        *) echo "Архитектура $(uname -m) не поддерживается: есть сборки для x86_64, aarch64 и armv7." >&2; return 1 ;;
     esac
     # Alpine, OpenWRT — musl вместо glibc: им своя сборка
     if ls /lib/ld-musl-*.so.1 >/dev/null 2>&1 || ldd --version 2>&1 | grep -qi musl; then arch="musl-$arch"; fi

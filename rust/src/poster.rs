@@ -44,7 +44,7 @@ pub async fn check(link: &str) -> Check {
     if !valid_url(link) {
         return r(false, false, "не http(s)-ссылка");
     }
-    let client = match reqwest::Client::builder().timeout(TIMEOUT).user_agent("Mozilla/5.0").build() {
+    let client = match crate::net::http_client().timeout(TIMEOUT).user_agent("Mozilla/5.0").build() {
         Ok(c) => c,
         Err(e) => return r(true, false, e.to_string()),
     };

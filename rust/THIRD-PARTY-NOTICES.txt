@@ -1,0 +1,9 @@
+MonoServer 2.0 (Rust) включает сторонний код:
+
+- rqbit / librqbit (https://github.com/ikatson/rqbit, форк https://github.com/cash94/rqbit)
+  Copyright (c) Igor Katson. Лицензия Apache License 2.0.
+- tokio, hyper, reqwest, rustls, serde_json, futures, bytes, parking_lot и другие
+  крейты Rust — лицензии MIT и/или Apache 2.0 (см. их страницы на crates.io).
+- ring (https://github.com/briansmith/ring) — ISC-подобная лицензия, части BoringSSL — OpenSSL/ISC.
+
+Тексты Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

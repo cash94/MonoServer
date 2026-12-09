@@ -51,3 +51,18 @@ pub fn lan_addresses() -> Vec<String> {
     }
     list
 }
+
+/// HTTP-клиент службы. Android: корни TLS — из SSL_CERT_FILE (PEM, его пишет
+/// приложение из хранилища Android): системного проверяющего rustls без JVM там нет
+pub fn http_client() -> reqwest::ClientBuilder {
+    let b = reqwest::Client::builder();
+    #[cfg(target_os = "android")]
+    if let Some(certs) = std::env::var_os("SSL_CERT_FILE")
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|pem| reqwest::Certificate::from_pem_bundle(&pem).ok())
+        .filter(|c| !c.is_empty())
+    {
+        return b.tls_certs_only(certs);
+    }
+    b
+}

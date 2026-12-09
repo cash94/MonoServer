@@ -207,7 +207,7 @@ impl Balancer {
             accounts,
             streams,
             log,
-            http: reqwest::Client::builder().timeout(Duration::from_secs(4)).build().unwrap_or_default(),
+            http: crate::net::http_client().timeout(Duration::from_secs(4)).build().unwrap_or_default(),
             st: Mutex::new((HashMap::new(), HashMap::new(), -60000)),
             polling: AtomicBool::new(false),
             clock: Instant::now(),

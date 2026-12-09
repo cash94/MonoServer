@@ -60,10 +60,18 @@
 - [x] Сверка с C# 1.0.39: `tools/compare_auth.py` — 76 проверок, различий 0; импорт настоящей
       monoserver.db — пароли C# подходят (PBKDF2-SHA1 20000); Rust-мастер → C#-узел — подпись принята
 
-### 4. Сборки — впереди
+### 4. Сборки
 
-- [ ] Linux x64/arm64/armv7, Windows, Android (NDK), ASUSTOR — те же имена архивов и monoserver.sh
-- [ ] CI по тегу, релиз MonoServer 2.0
+- [x] `tools/build.py` (Linux, zig + cargo-zigbuild): Linux glibc 2.17+ и musl для x64/arm64/armv7
+      (имена архивов прежние + linux-arm, linux-musl-arm), Windows x64/arm64 (`windows-gnu`/`gnullvm`),
+      Android arm64-v8a/armeabi-v7a (NDK; программа в jniLibs как libmonoserver.so — вместо Mono
+      из Termux), libmonoserver.so для Tizen (armv7 soft-float, glibc 2.17)
+- [x] Tizen — `MonoServer-Tizen.tpk` (`tizen/`, `tools/build-tizen.py`): .NET-служба грузит
+      libmonoserver.so dlopen'ом и зовёт `monoserver_run` (`src/ffi.rs`); не вышло — на 8090
+      отвечает причиной (503) и уведомление на экране. **На ТВ не проверено**, особенно 5.5
+- [x] ASUSTOR — прежний `tools/build-asustor.py` из архивов Linux
+- [x] CI `.github/workflows/build.yml` по тегу, предрелиз при дефисе (v2.0.0-beta1)
+- [ ] Проверить на ТВ (5.5, 6+, 9), Android, Windows
 
 ## Отличия от C#-версии (намеренные)
 
@@ -84,6 +92,8 @@
 - **/api/setup/code** (код первого входа странице приложения) — при
   `MONOSERVER_LOCAL_SETUP_CODE=1` в окружении, как сборка для Tizen.
 - **Нет:** RequestGuard (заплатка MonoTorrent), предела в 64 соединения, сторожа нити приёма.
+- **Tizen — .tpk вместо гибридного .wgt** (без страницы пакета; служба стартует с ТВ
+  и по запросу TorrStream). Тот же appid online.torrstream.torrserver.
 - **Заголовки** — в виде Title-Case (hyper): `X-Monoserver`, `Transfermode.dlna.org`;
   у 204 нет `Content-Length: 0`. Имена заголовков в HTTP регистронезависимы.
 

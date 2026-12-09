@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MonoServer 2.0 (Rust) для Samsung Tizen — отдельный .tpk. Служба стартует вместе
+  с телевизором (on-boot, launch_on_event), API TorrServer MatriX на :8090.
+  Тот же appid, что у службы 1.0.x, — TorrStream находит её как прежде; прежний
+  MonoServer-Tizen.wgt перед установкой удалить (порт 8090 один).
+-->
+<manifest xmlns="http://tizen.org/ns/packages" api-version="4.0" package="online.torrstream.torrserver" version="2.0.0">
+    <profile name="tv" />
+    <service-application appid="online.torrstream.torrserver" exec="MonoServer.dll" multiple="false" nodisplay="false" taskmanage="false" on-boot="true" type="dotnet" launch_mode="caller">
+        <label>MonoServer</label>
+        <icon>icon.png</icon>
+        <metadata key="http://samsung.com/tv/metadata/background.execution.support" value="true"/>
+        <metadata key="http://developer.samsung.com/tizen/metadata/allow-on-boot"/>
+        <metadata key="http://samsung.com/tv/metadata/display.hidden" value="false"/>
+        <metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="NotSupportSuspendDelay"/>
+        <metadata key="http://samsung.com/tv/metadata/application/watchdog.set" value="16,240"/>
+        <background-category value="background-network"/>
+        <app-control>
+            <operation name="http://tizen.org/appcontrol/operation/launch_on_event"/>
+            <uri name="file:///tmp/firstscreen_done"/>
+        </app-control>
+    </service-application>
+    <privileges>
+        <privilege>http://tizen.org/privilege/internet</privilege>
+        <privilege>http://tizen.org/privilege/network.get</privilege>
+        <!-- уведомление на экране при ошибке запуска (org.tizen.alert-syspopup) -->
+        <privilege>http://tizen.org/privilege/appmanager.launch</privilege>
+    </privileges>
+</manifest>

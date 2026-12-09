@@ -24,8 +24,8 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
- * MonoServer: служба TorrServer (C#, MonoTorrent) под Mono — дочерний процесс
- * `libmono.so MonoServer.exe <порт> <данные>`, к нему подключаются TorrStream, Lampa и
+ * MonoServer: служба TorrServer (MonoServer 2.0 на Rust) — дочерний процесс
+ * `libmonoserver.so <порт> <данные>`, к нему подключаются TorrStream, Lampa и
  * другие клиенты TorrServer по http://<IP>:8099.
  *
  * Foreground-сервис с уведомлением, плюс WakeLock и WifiLock: с погасшим экраном
@@ -72,22 +72,18 @@ class ServerService : Service() {
         state = "Запуск…"
         val port = Env.port(ctx)
         try {
-            Env.prepareLibs(ctx)
-            if (Env.prepareRuntime(ctx)) log("Служба распакована: ${Env.versions(ctx).first ?: "?"}")
             Env.writeCerts(ctx)
         } catch (e: Exception) {
-            state = "Не удалось подготовить службу: ${e.message}"
-            log("Подготовка: $e")
-            return
+            log("Сертификаты: $e")
         }
-        val mono = Env.mono(ctx)
-        if (!mono.exists()) {
-            state = "Нет mono в APK"
-            log("Нет ${mono.path}")
+        val server = Env.server(ctx)
+        if (!server.exists()) {
+            state = "Нет службы в APK"
+            log("Нет ${server.path}")
             return
         }
         // Порт занят — скорее всего, служба от прошлого запуска ещё закрывается (или
-        // порт взяла другая программа): ждём немного, иначе Mono упадёт на занятом порту
+        // порт взяла другая программа): ждём немного, иначе служба упадёт на занятом порту
         for (i in 0 until 10) {
             if (echo(port) == null) break
             if (i == 0) log("Порт $port занят — жду освобождения")
@@ -95,18 +91,10 @@ class ServerService : Service() {
             if (!running) return
         }
 
-        val root = Env.monoRoot(ctx)
         val home = File(ctx.filesDir, "home").apply { mkdirs() }
-        val cmd = listOf(mono.absolutePath, Env.serviceExe(ctx).absolutePath, port.toString(), Env.dataDir(ctx).absolutePath)
+        val cmd = listOf(server.absolutePath, port.toString(), Env.dataDir(ctx).absolutePath)
         val pb = ProcessBuilder(cmd).directory(Env.dataDir(ctx)).redirectErrorStream(true)
         pb.environment().apply {
-            put("LD_LIBRARY_PATH", Env.libDir(ctx).absolutePath)
-            // Mono из Termux ищет сборки и конфиги в каталоге Termux, которого у нас нет:
-            // mscorlib и остальное — по MONO_PATH, machine.config — в MONO_CFG_DIR,
-            // dllmap (без $mono_libdir) — MONO_CONFIG
-            put("MONO_PATH", "${root}/lib/mono/4.5:${root}/lib/mono/4.5/Facades")
-            put("MONO_CFG_DIR", "${root}/etc")
-            put("MONO_CONFIG", "${root}/etc/mono/config")
             put("SSL_CERT_FILE", Env.certFile(ctx).absolutePath)
             put("HOME", home.absolutePath)
             put("TMPDIR", ctx.cacheDir.absolutePath)
@@ -151,8 +139,8 @@ class ServerService : Service() {
         if (!running || p !== proc) return
         proc = null
         log("Служба завершилась, код $code")
-        // Код 2 — служба не открыла порт (MonoMain): перезапуск тут не поможет
-        if (code == 2) {
+        // Код 1 — служба не открыла порт (rust/src/lib.rs run): перезапуск тут не поможет
+        if (code == 1) {
             state = "Не запустился: порт ${Env.port(applicationContext)} занят другой программой?"
             return
         }

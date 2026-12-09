@@ -91,7 +91,7 @@ impl TrackerList {
                 let g = me.state.read();
                 (g.list.len(), g.source.clone())
             };
-            let client = match reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).build() {
+            let client = match crate::net::http_client().timeout(std::time::Duration::from_secs(8)).build() {
                 Ok(c) => c,
                 Err(e) => return log.add(&format!("ретрекеры: {}", e)),
             };

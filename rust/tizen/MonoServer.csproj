@@ -1,0 +1,30 @@
+<!--
+  MonoServer 2.0 для Samsung Tizen — пакет .tpk: маленькая .NET-служба грузит
+  Rust-сервер (libmonoserver.so, armv7 soft-float) в свой процесс через dlopen —
+  программ не запускает. Сборка: python rust/tools/build-tizen.py (кладёт .so в
+  res/ и lib/ и собирает пакет).
+-->
+<Project Sdk="Tizen.NET.Sdk/1.1.6">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>tizen40</TargetFramework>
+    <AssemblyName>MonoServer</AssemblyName>
+    <LangVersion>8.0</LangVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>None</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TizenTpkUserIncludeFiles Include="res\**\*" />
+    <TizenTpkUserIncludeFiles Include="lib\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <TizenTpkUserExcludeFiles Include="MonoServer.deps.json" />
+    <TizenTpkUserExcludeFiles Include="bin/MonoServer.pdb" />
+  </ItemGroup>
+
+</Project>

@@ -363,6 +363,45 @@ fn malloc_trim() {
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 fn malloc_trim() {}
 
+/// Куча glibc (malloc_info): « · куча: занято N, свободно внутри M МБ, mmap K МБ, арен A» —
+/// свободное внутри при большом RSS — дробление, занятое — объекты держит программа
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub fn heap_info() -> String {
+    let xml = unsafe {
+        let mut buf: *mut libc::c_char = std::ptr::null_mut();
+        let mut len: libc::size_t = 0;
+        let f = libc::open_memstream(&mut buf, &mut len);
+        if f.is_null() {
+            return String::new();
+        }
+        libc::malloc_info(0, f);
+        libc::fclose(f);
+        let s = std::slice::from_raw_parts(buf as *const u8, len).to_vec();
+        libc::free(buf as *mut libc::c_void);
+        String::from_utf8_lossy(&s).into_owned()
+    };
+    // Итоги — после последнего </heap>
+    let arenas = xml.matches("<heap nr=").count();
+    let tail = xml.rsplit("</heap>").next().unwrap_or("");
+    let attr = |kind: &str, key: &str| -> i64 {
+        tail.find(&format!("type=\"{}\"", kind))
+            .and_then(|i| {
+                let rest = &tail[i..];
+                let j = rest.find(&format!("{}=\"", key))? + key.len() + 2;
+                rest[j..].split('"').next()?.parse().ok()
+            })
+            .unwrap_or(0)
+    };
+    let free = attr("fast", "size") + attr("rest", "size");
+    let system = attr("current", "size");
+    let mmap = attr("mmap", "size");
+    format!(" · куча: занято {}, свободно внутри {} МБ, mmap {} МБ, арен {}", (system - free) >> 20, free >> 20, mmap >> 20, arenas)
+}
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+pub fn heap_info() -> String {
+    String::new()
+}
+
 /// RSS процесса и пик, МБ; потоков (Linux — /proc, иначе −1)
 pub fn process_memory() -> (i64, i64, i64) {
     let mut rss = -1;
@@ -404,7 +443,7 @@ impl Engine {
             start_error: Mutex::new(None),
             trim_at: AtomicI64::new(-1),
             late_trim_at: AtomicI64::new(-1),
-            http: reqwest::Client::builder().timeout(Duration::from_secs(30)).build().unwrap_or_default(),
+            http: crate::net::http_client().timeout(Duration::from_secs(30)).build().unwrap_or_default(),
         })
     }
 
@@ -1335,7 +1374,7 @@ impl Engine {
         if Self::due(&self.trim_at, now) | Self::due(&self.late_trim_at, now) {
             let before = process_memory().0;
             malloc_trim();
-            self.log.add(&format!("память после закрытия торрента: процесс {} → {} МБ", before, process_memory().0));
+            self.log.add(&format!("память после закрытия торрента: процесс {} → {} МБ{}", before, process_memory().0, heap_info()));
         }
     }
 

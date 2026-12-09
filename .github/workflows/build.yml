@@ -1,12 +1,11 @@
-# Сборка по тегу v* (git tag v1.0.9 && git push origin v1.0.9): версия из тега
-# → tools/build.py --linux --windows → релиз MonoServer: wgt и архивы для Linux и Windows,
-# пакеты App Central для NAS ASUSTOR (tools/build-asustor.py из архивов Linux, asustor/)
-# и APK для Android (android/tools/fetch-runtime.py + Gradle). APK подписывается ключом
-# из секретов KEYSTORE_B64 (base64 файла ключа), KEYSTORE_PASSWORD, KEY_ALIAS,
-# KEY_PASSWORD; без них — debug-APK (ключ каждый раз новый, см. README).
+# MonoServer 2.0 (Rust, rust/). Сборка по тегу v* (git tag v2.0.0 && git push origin v2.0.0;
+# с дефисом — v2.0.0-beta1 — предрелиз): версия из тега → rust/tools/build.py (Linux glibc и
+# musl x64/arm64/arm, Windows x64 — zig; Android — NDK раннера; libmonoserver.so для
+# Tizen) → MonoServer-Tizen.tpk (rust/tools/build-tizen.py, .NET-обвязка), пакеты ASUSTOR
+# из архивов Linux, APK (Gradle). APK подписывается ключом из секретов KEYSTORE_B64,
+# KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD; без них — debug-APK.
 # Пакет для ТВ без подписи: сертификат Samsung привязан к телевизору (DUID),
-# подписывает тот, кто ставит, — Apps2Samsung или Tizen Studio (см. README).
-# Постоянные имена — releases/latest/download/MonoServer-Tizen.wgt и т. п.
+# подписывает тот, кто ставит, — Apps2Samsung или Tizen Studio.
 # Запуск вручную (Actions → build → Run workflow) — только сборка, файлы в артефакте.
 name: build
 
@@ -24,22 +23,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Версия
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) V="${GITHUB_REF_NAME#v}"; V="${V%%-*}";;
+            *) V="$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)";;
+          esac
+          echo "VER=$V" >> "$GITHUB_ENV"
+
+      - name: Rust и zig
+        run: |
+          rustup update stable --no-self-update
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf \
+            x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf \
+            x86_64-pc-windows-gnu armv7-unknown-linux-gnueabi \
+            aarch64-linux-android armv7-linux-androideabi
+          pip install ziglang cargo-zigbuild
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Сборка
+        run: |
+          python3 rust/tools/build.py --version "$VER" --linux --windows --tizen-so --android
+          ls -la dist
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
 
-      - name: Сборка
-        run: |
-          VER=""
-          case "$GITHUB_REF" in refs/tags/v*) V="${GITHUB_REF_NAME#v}"; VER="--version ${V%%-*}";; esac
-          python3 tools/build.py $VER --linux --windows
-          ls -la dist
+      - name: Tizen
+        run: python3 rust/tools/build-tizen.py --so rust/target/tizen/libmonoserver.so --version "$VER"
 
       - name: ASUSTOR
         run: |
-          VER=""
-          case "$GITHUB_REF" in refs/tags/v*) V="${GITHUB_REF_NAME#v}"; VER="--version ${V%%-*}";; esac
-          python3 tools/build-asustor.py $VER
+          python3 tools/build-asustor.py --version "$VER"
           ls -la dist/MonoServer-ASUSTOR-*
 
       - uses: actions/setup-java@v4
@@ -54,7 +73,6 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          python3 android/tools/fetch-runtime.py --abi armeabi-v7a --abi arm64-v8a
           cd android
           chmod +x gradlew
           if [ -n "$KEYSTORE_B64" ]; then
@@ -79,9 +97,15 @@ jobs:
         run: |
           PRE=""
           case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" dist/MonoServer-Tizen.wgt dist/MonoServer-linux-x64.tar.gz dist/MonoServer-linux-arm64.tar.gz dist/MonoServer-linux-musl-x64.tar.gz dist/MonoServer-linux-musl-arm64.tar.gz dist/MonoServer-windows-x64.zip dist/MonoServer-windows-arm64.zip dist/MonoServer-Android-armeabi-v7a.apk dist/MonoServer-Android-arm64-v8a.apk dist/MonoServer-ASUSTOR-x64.apk dist/MonoServer-ASUSTOR-arm64.apk $PRE \
+          gh release create "$GITHUB_REF_NAME" \
+            dist/MonoServer-Tizen.tpk \
+            dist/MonoServer-linux-x64.tar.gz dist/MonoServer-linux-arm64.tar.gz dist/MonoServer-linux-arm.tar.gz \
+            dist/MonoServer-linux-musl-x64.tar.gz dist/MonoServer-linux-musl-arm64.tar.gz dist/MonoServer-linux-musl-arm.tar.gz \
+            dist/MonoServer-windows-x64.zip \
+            dist/MonoServer-Android-armeabi-v7a.apk dist/MonoServer-Android-arm64-v8a.apk \
+            dist/MonoServer-ASUSTOR-x64.apk dist/MonoServer-ASUSTOR-arm64.apk $PRE \
             --title "MonoServer ${GITHUB_REF_NAME#v}" \
-            --notes "MonoServer — TorrServer на C# (MonoTorrent) с API TorrServer MatriX на порту 8090: Samsung Tizen (и 5.5, где официальный TorrServer не запускается), Linux, Windows. Tizen: MonoServer-Tizen.wgt через Apps2Samsung (Custom WGT) или Tizen Studio, ставится поверх прежнего TorrServer-Tizen.wgt; в TorrStream — «Использовать TorrServer, установленный на этом устройстве». Linux (x64, arm64) — служба systemd одной командой: mkdir -p ~/monoserver && cd ~/monoserver && curl -fsSL https://raw.githubusercontent.com/cash94/MonoServer/main/linux/monoserver.sh -o monoserver.sh && bash monoserver.sh install; обновить (и перенести службу torrserver-tizen): curl -fsSL https://raw.githubusercontent.com/cash94/MonoServer/main/linux/monoserver.sh -o /tmp/monoserver.sh && bash /tmp/monoserver.sh update. Windows (x64, arm64): распакуйте MonoServer-windows-*.zip и запустите monoserver.cmd (monoserver.cmd install — автозапуск при входе). Android (телефоны, приставки, ТВ): MonoServer-Android-armeabi-v7a.apk (большинство приставок, Fire TV) или -arm64-v8a.apk, служба на порту 8099 — не мешает оригинальному TorrServer; настройки и журнал — в приложении, для работы в фоне — «Спец. возможности». NAS ASUSTOR (ADM 4+): MonoServer-ASUSTOR-x64.apk (Intel/AMD, например AS5304T) или -arm64.apk через App Central → Установка вручную, порт 8099, данные в /volume1/MonoServer — см. asustor/README.md. Подробнее — в README."
+            --notes-file rust/RELEASE-NOTES.md
 
       - name: Артефакт
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}

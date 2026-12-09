@@ -629,6 +629,13 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
     $('m-other').textContent = mb(other);
     $('m-threads').textContent = v.threads >= 0 ? v.threads : '—';
     $('m-gc-count').textContent = v.gc_count ? 'Сборок мусора с запуска: лёгких ' + v.gc_count[0] + ', средних ' + v.gc_count[1] + ', полных ' + v.gc_count[2] : '';
+    if (v.runtime === 'Rust') {
+      // MonoServer 2.0: сборщика мусора нет, gc_mb — память кэша кусков
+      $('m-gc').parentNode.style.display = 'none';
+      $('gc-run').style.display = 'none';
+      $('m-gc-count').textContent = '';
+      $('m-other').parentNode.querySelector('.h').textContent = 'Всё, кроме кэша: движок rqbit (пиры, DHT, очереди запросов), буферы сокетов и HTTP, код программы, стеки потоков.';
+    }
     var bar = '';
     if (total > 0) {
       bar += '<i style="width:' + pct(cache, total) + '%;background:var(--ok)" title="Кэш кусков ' + mb(cache) + '"></i>';

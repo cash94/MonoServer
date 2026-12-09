@@ -96,7 +96,7 @@ class MainActivity : AppCompatActivity() {
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titles.addView(Ui.text(this, if (wide) 22f else 26f, bold = true).apply { text = getString(R.string.app_name) })
         titles.addView(Ui.text(this, if (wide) 13f else 14f, Ui.MUTED).apply {
-            text = "TorrServer на C# (Mono) для TorrStream, Lampa и других клиентов"
+            text = "TorrServer на Rust (rqbit) для TorrStream, Lampa и других клиентов"
             setPadding(0, dp(2), 0, 0)
         })
         header.addView(titles, if (wide) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)

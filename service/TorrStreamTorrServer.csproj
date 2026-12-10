@@ -19,6 +19,8 @@
   <ItemGroup>
     <!-- netstandard2.0: Tizen 5.5 — .NET Core 3.x, сборка tizen40 -->
     <PackageReference Include="MonoTorrent" Version="3.0.2" />
+    <!-- Ядра Rust (RustKernels.cs): WebAssembly → IL; 1.3.0 (netstandard2.0) — проверена на Tizen 5.5 -->
+    <PackageReference Include="WebAssembly" Version="1.3.0" />
     <!-- LiteDB сюда не входит: с ней служба на Tizen 4.0 не запускалась (1.0.26–1.0.27);
          база пользователей на Tizen — JSON (AccountsStore.cs) -->
   </ItemGroup>
@@ -32,6 +34,8 @@
     <!-- Страница отладки на «/» (WebPage.cs) -->
     <EmbeddedResource Include="web\index.html" LogicalName="web.index.html" />
     <EmbeddedResource Include="web\login.html" LogicalName="web.login.html" />
+    <!-- ядра Rust: rust/kernels, собирает rust/tools/build.py (ключ kernels) -->
+    <EmbeddedResource Include="kernels\monoserver.kernels.wasm" LogicalName="monoserver.kernels.wasm" />
   </ItemGroup>
 
   <ItemGroup>

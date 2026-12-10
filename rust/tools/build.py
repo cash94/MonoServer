@@ -1,7 +1,7 @@
 """
 Сборки MonoServer 2.0 (Rust) — на Linux x64, кросс-компиляцией:
 
-  python3 rust/tools/build.py [--version 2.0.0] [--out dist] [--linux] [--windows] [--tizen-so] [--android]
+  python3 rust/tools/build.py [--version 2.0.0] [--out dist] [--linux] [--windows] [--tizen-so] [--android] [--kernels]
 
 --linux    MonoServer-linux-{x64,arm64,arm}.tar.gz (glibc ≥ 2.17) и
            MonoServer-linux-musl-{x64,arm64,arm}.tar.gz (статические — Alpine, OpenWRT):
@@ -11,6 +11,8 @@
            glibc ≥ 2.17; пакет из неё собирает tools/build-tizen.py (нужен .NET SDK)
 --android  android/app/src/main/jniLibs/<abi>/libmonoserver.so — программа для
            ServerService (arm64-v8a, armeabi-v7a); нужен ANDROID_NDK_HOME
+--kernels  service/kernels/monoserver.kernels.wasm — ядра Rust для C#-версии (Tizen ниже 6,
+           service/RustKernels.cs) из rust/kernels; цель wasm32v1-none (rustup target add)
 
 Нужны: rustup с целями, zig (pip install ziglang) и cargo-zigbuild — для всего,
 кроме Android (там clang из NDK).
@@ -114,6 +116,17 @@ def build_android():
         print('==', os.path.join(dest, 'libmonoserver.so'), flush=True)
 
 
+def build_kernels():
+    kernels = os.path.join(RUST, 'kernels')
+    print('$ cargo build --release --target wasm32v1-none (rust/kernels)', flush=True)
+    subprocess.check_call(['cargo', 'build', '--release', '--target', 'wasm32v1-none'], cwd=kernels)
+    wasm = os.path.join(kernels, 'target', 'wasm32v1-none', 'release', 'monoserver_kernels.wasm')
+    dest = os.path.join(ROOT, 'service', 'kernels', 'monoserver.kernels.wasm')
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    shutil.copyfile(wasm, dest)
+    print('==', dest, flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--version', help='версия x.y.z (по умолчанию из Cargo.toml)')
@@ -122,6 +135,7 @@ def main():
     ap.add_argument('--windows', action='store_true')
     ap.add_argument('--tizen-so', action='store_true')
     ap.add_argument('--android', action='store_true')
+    ap.add_argument('--kernels', action='store_true')
     args = ap.parse_args()
     version = args.version or re.search(r'^version = "([^"]+)"', open(os.path.join(RUST, 'Cargo.toml'), encoding='utf-8').read(), re.M).group(1)
     if not re.match(r'^\d+\.\d+\.\d+$', version):
@@ -141,6 +155,8 @@ def main():
         build_tizen_so()
     if args.android:
         build_android()
+    if args.kernels:
+        build_kernels()
 
 
 if __name__ == '__main__':

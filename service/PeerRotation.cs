@@ -120,6 +120,39 @@ namespace TorrStreamTorrServer
             return removed;
         }
 
+        /// <summary>Медиана скоростей ядром Rust (RustKernels); null — ядер нет</summary>
+        static long? RustMedian(List<KeyValuePair<PeerId, long>> rates)
+        {
+            if (!RustKernels.Enabled) return null;
+            int n = rates.Count, take = n / 2 + 1;
+            var e = new long[n * 3];
+            for (int i = 0; i < n; i++) e[i * 3] = rates[i].Value;
+            if (RustKernels.TakeSmallest(e, n, take, long.MaxValue) != take) return null;
+            return e[(take - 1) * 3];
+        }
+
+        /// <summary>
+        /// Как Where(filter &lt; threshold).OrderBy(key).Take(take) — ядром Rust; null — ядер нет
+        /// </summary>
+        static List<KeyValuePair<PeerId, long>> RustSlowest(List<KeyValuePair<PeerId, long>> from,
+            Func<KeyValuePair<PeerId, long>, long> key, Func<KeyValuePair<PeerId, long>, long> filter, long threshold, int take)
+        {
+            if (!RustKernels.Enabled) return null;
+            int n = from.Count;
+            var e = new long[n * 3];
+            for (int i = 0; i < n; i++)
+            {
+                e[i * 3] = key(from[i]);
+                e[i * 3 + 1] = filter(from[i]);
+                e[i * 3 + 2] = i;
+            }
+            int got = RustKernels.TakeSmallest(e, n, take, threshold);
+            if (got < 0) return null;
+            var list = new List<KeyValuePair<PeerId, long>>(got);
+            for (int i = 0; i < got; i++) list.Add(from[(int)e[i * 3 + 2]]);
+            return list;
+        }
+
         /// <summary>Байт/с с тех пор, как пира увидели впервые</summary>
         long AverageRate(PeerId p, long now)
             => p.Monitor.DataBytesReceived * 1000 / Math.Max(1000, now - firstSeen[p.Uri]);
@@ -146,8 +179,7 @@ namespace TorrStreamTorrServer
 
             if (interval <= 0 || rates.Count < 4) return null;
             int spare = m.Peers.Available;
-            var sorted = rates.Select(r => r.Value).OrderBy(v => v).ToList();
-            long median = sorted[sorted.Count / 2];
+            long median = RustMedian(rates) ?? rates.Select(r => r.Value).OrderBy(v => v).ToList()[rates.Count / 2];
             var eligible = rates.Where(r => now - firstSeen[r.Key.Uri] >= MinAgeMs).ToList();
             List<KeyValuePair<PeerId, long>> victims;
             string why;
@@ -158,14 +190,16 @@ namespace TorrStreamTorrServer
                 // нас) — с наименьшей средней скоростью с подключения. По байтам за
                 // всё время недавно подключённый пир выходил худшим, даже если качал
                 // быстрее всех: отключали пира на 2269 КБ/с при медиане 8
-                victims = (demand ? eligible.OrderBy(r => r.Value) : eligible.OrderBy(r => AverageRate(r.Key, now))).Take(over).ToList();
+                victims = RustSlowest(eligible, demand ? (Func<KeyValuePair<PeerId, long>, long>)(r => r.Value) : r => AverageRate(r.Key, now), r => 0, long.MaxValue, over)
+                    ?? (demand ? eligible.OrderBy(r => r.Value) : eligible.OrderBy(r => AverageRate(r.Key, now))).Take(over).ToList();
                 why = "сверх лимита " + limit;
             }
             else if (demand && spare > 0 && connected.Count >= limit - 1)
             {
                 long threshold = median / 4;
                 int max = Math.Min(spare, Math.Max(1, connected.Count / 10));
-                victims = eligible.Where(r => r.Value < threshold).OrderBy(r => r.Value).Take(max).ToList();
+                victims = RustSlowest(eligible, r => r.Value, r => r.Value, threshold, max)
+                    ?? eligible.Where(r => r.Value < threshold).OrderBy(r => r.Value).Take(max).ToList();
                 why = "медленнее четверти медианы";
             }
             else return null;

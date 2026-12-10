@@ -1,0 +1,19 @@
+[package]
+name = "monoserver-kernels"
+version = "1.0.0"
+edition = "2021"
+description = "Вычислительные ядра для C#-версии MonoServer (Tizen ниже 6): wasm32v1-none → WebAssembly.dll"
+
+# Отдельно от MonoServer 2.0 (rust/Cargo.toml): своя цель и no_std
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = true

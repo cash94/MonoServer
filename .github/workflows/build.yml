@@ -38,7 +38,7 @@ jobs:
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu armv7-unknown-linux-gnueabihf \
             x86_64-unknown-linux-musl aarch64-unknown-linux-musl armv7-unknown-linux-musleabihf \
             x86_64-pc-windows-gnu armv7-unknown-linux-gnueabi \
-            aarch64-linux-android armv7-linux-androideabi
+            aarch64-linux-android armv7-linux-androideabi wasm32v1-none
           pip install ziglang cargo-zigbuild
 
       - uses: Swatinem/rust-cache@v2
@@ -47,7 +47,7 @@ jobs:
 
       - name: Сборка
         run: |
-          python3 rust/tools/build.py --version "$VER" --linux --windows --tizen-so --android
+          python3 rust/tools/build.py --version "$VER" --linux --windows --tizen-so --android --kernels
           ls -la dist
 
       - uses: actions/setup-dotnet@v4

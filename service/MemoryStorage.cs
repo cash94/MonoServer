@@ -48,11 +48,17 @@ namespace TorrStreamTorrServer
             readonly int size;
             readonly bool[] full;
             readonly Dictionary<int, List<int[]>> part = new Dictionary<int, List<int[]>>();
+            // Ядра Rust (RustKernels): отрезки [начало, конец) всего куска парами — без
+            // списков и сортировки на каждую запись
+            readonly bool rust = RustKernels.Enabled;
+            int[] ranges;
+            int count;
 
             public Coverage(int size)
             {
                 this.size = size;
-                full = new bool[(size + Block - 1) / Block];
+                if (rust) ranges = new int[8];
+                else full = new bool[(size + Block - 1) / Block];
             }
 
             int BlockLen(int b) { return Math.Min(Block, size - b * Block); }
@@ -60,6 +66,15 @@ namespace TorrStreamTorrServer
             public void Mark(int off, int len)
             {
                 int end = Math.Min(size, off + len);
+                if (rust)
+                {
+                    if (end > off)
+                    {
+                        int n = RustKernels.Mark(ref ranges, count, off, end);
+                        if (n >= 0) count = n;
+                    }
+                    return;
+                }
                 while (off < end)
                 {
                     int b = off / Block, bs = b * Block, blen = BlockLen(b);
@@ -90,6 +105,7 @@ namespace TorrStreamTorrServer
             /// <summary>Сколько байт записано подряд с этого места куска</summary>
             public int From(int off)
             {
+                if (rust) return RustKernels.From(ranges, count, off);
                 int pos = off;
                 while (pos < size)
                 {
@@ -448,6 +464,7 @@ namespace TorrStreamTorrServer
         // никому не нужные, затем окна второстепенных читателей. Под sync
         void EvictDownTo(long target, int forPiece, ref List<int> evicted)
         {
+            if (RustKernels.Enabled && EvictWithKernels(target, forPiece, ref evicted)) return;
             while ((long)UnpinnedCount() * PieceLength > target)
             {
                 int victim = PickVictim(forPiece, ProtectNone);
@@ -458,6 +475,45 @@ namespace TorrStreamTorrServer
                 if (data.Length == PieceLength && spare.Count < SpareKeep) spare.Push(data);
                 (evicted ?? (evicted = new List<int>())).Add(victim);
             }
+        }
+
+        long[] victims = new long[48];
+
+        // То же, что цикл EvictDownTo, за один проход: кандидаты — те, кого выбрал бы
+        // PickVictim (ProtectNone, затем ProtectSoft; проверенные раньше; самые давние
+        // раньше; при равенстве — первый в slots), порядок — ядром Rust. false — не влезло
+        bool EvictWithKernels(long target, int forPiece, ref List<int> evicted)
+        {
+            int unpinned = UnpinnedCount();
+            int need = target < 0 ? unpinned : unpinned - (int)Math.Min(int.MaxValue, target / PieceLength);
+            if (need <= 0) return true;
+            if (victims.Length < slots.Count * 3) victims = new long[slots.Count * 3 * 2];
+            long now = Now();
+            int n = 0;
+            foreach (var kv in slots)
+            {
+                if (kv.Key == forPiece || pinned.Contains(kv.Key)) continue;
+                var s = kv.Value;
+                if (!s.Verified && now - s.Touched < StaleUnverifiedMs) continue;
+                int protection = Protection(kv.Key);
+                if (protection > ProtectSoft) continue;
+                // Порядок: защита, затем непроверенный, затем время обращения (мс с запуска)
+                victims[n * 3] = ((long)(protection * 2 + (s.Verified ? 0 : 1)) << 56) | (s.Touched & 0xFFFFFFFFFFFFFFL);
+                victims[n * 3 + 1] = 0;
+                victims[n * 3 + 2] = kv.Key;
+                n++;
+            }
+            int got = RustKernels.TakeSmallest(victims, n, need, long.MaxValue);
+            if (got < 0) return false;
+            for (int i = 0; i < got; i++)
+            {
+                int victim = (int)victims[i * 3 + 2];
+                var data = slots[victim].Data;
+                slots.Remove(victim);
+                if (data.Length == PieceLength && spare.Count < SpareKeep) spare.Push(data);
+                (evicted ?? (evicted = new List<int>())).Add(victim);
+            }
+            return true;
         }
 
         /// <summary>

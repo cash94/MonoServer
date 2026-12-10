@@ -53,7 +53,7 @@ namespace TorrStreamTorrServer
             // GC на сегментах — pc/GcSwitch.cs (Linux): видно, включился ли
             string gc = Environment.GetEnvironmentVariable("DOTNET_GCName");
             log("MonoServer " + TorrEngine.ServiceVersion + ", " + System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription +
-                (string.IsNullOrEmpty(gc) ? "" : ", GC на сегментах (" + gc + ")"));
+                (string.IsNullOrEmpty(gc) ? "" : ", GC на сегментах (" + gc + ")") + ", ядра Rust: " + RustKernels.Status);
             if (file.PreviousRun == "crashed") log("прошлый запуск упал (последняя запись " + file.PreviousLast + ") — журнал: /log?prev");
             else if (file.PreviousRun == "killed") log("прошлый запуск оборвался без остановки (последняя запись " + file.PreviousLast + "): процесс закрыла система — нехватка памяти, сторож — или пропало питание; журнал: /log?prev");
             Engine = new TorrEngine(dataDir, log) { PreviousRun = file.PreviousRun };

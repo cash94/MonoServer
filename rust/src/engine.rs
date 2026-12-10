@@ -557,12 +557,18 @@ impl Engine {
 
     // Сколько пиров на торрент держит rqbit. ConnectionsLimit у TorrServer —
     // установленные соединения, а в лимит rqbit входят и подключающиеся: при 25
-    // старт 0,55 с и 12 МБ/с подряд против 0,08 с и 60 МБ/с при 128 (замер на VPS)
+    // старт 0,55 с и 12 МБ/с подряд против 0,08 с и 60 МБ/с при 128 (замер на VPS).
+    // Поэтому лимит rqbit — с запасом на попытки, а подключённых не больше
+    // ConnectionsLimit держит live_limit (set_live_limit форка): было 78 при 25
     fn peer_limit(s: &Settings) -> usize {
         if let Some(v) = std::env::var("MS_PEER_LIMIT").ok().and_then(|v| v.parse().ok()) {
             return v;
         }
         (s.connections_limit as usize * 4).clamp(64, 512)
+    }
+
+    fn live_limit(s: &Settings) -> usize {
+        s.connections_limit.max(1) as usize
     }
 
     fn evict_all(&self) {
@@ -594,6 +600,10 @@ impl Engine {
         let mut g = self.st.lock();
         for e in g.values_mut() {
             Self::update_protect(e, &s);
+            if let Some(h) = &e.handle {
+                h.set_peer_limit(Self::peer_limit(&s));
+                h.set_live_limit(Self::live_limit(&s));
+            }
         }
     }
 
@@ -914,6 +924,7 @@ impl Engine {
             self.fail(&hash, gen, "no handle".into());
             return;
         };
+        handle.set_live_limit(Self::live_limit(&self.settings.read()));
         // Пока ждали метаданные, торрент закрыли — убрать из движка
         if !self.current(&hash, gen) {
             let _ = session.delete(TorrentIdOrHash::Id(handle.id()), false).await;

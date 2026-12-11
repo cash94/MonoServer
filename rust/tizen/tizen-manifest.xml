@@ -15,7 +15,6 @@
         <metadata key="http://developer.samsung.com/tizen/metadata/allow-on-boot"/>
         <metadata key="http://samsung.com/tv/metadata/display.hidden" value="false"/>
         <metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="NotSupportSuspendDelay"/>
-        <metadata key="http://samsung.com/tv/metadata/application/watchdog.set" value="16,240"/>
         <metadata key="http://samsung.com/tv/metadata/application/read.metadata.from.hybrid.webapp"/>
         <background-category value="background-network"/>
         <app-control>

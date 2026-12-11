@@ -1018,7 +1018,7 @@ impl Http {
         } else {
             None
         };
-        let reader = match self.engine.open_reader(hash, &f, start, -1, true, false).await {
+        let reader = match self.engine.open_reader(hash, &f, start, -1, true, false, &c.ip).await {
             Ok(r) => r,
             Err(e) => return self.text(req, 500, format!("{:#}", e)),
         };
@@ -1118,7 +1118,7 @@ impl Http {
         let want = (avi::HEAD_SIZE as i64).min(f.length) as usize;
         let mut head = vec![0u8; want];
         let mut got = 0;
-        if let Ok(r) = self.engine.open_reader(hash, f, 0, want as i64, false, false).await {
+        if let Ok(r) = self.engine.open_reader(hash, f, 0, want as i64, false, false, "").await {
             while got < want {
                 match self.engine.read(&r, &mut head[got..]).await {
                     Ok(n) if n > 0 => got += n,

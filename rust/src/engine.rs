@@ -120,6 +120,9 @@ pub struct Reader {
     /// Дальше этого места (от начала файла) окно не качает: −1 — без предела
     pub limit: i64,
     pub preload: bool,
+    /// Адрес клиента («» — свои: предзагрузка, заголовок): новый запрос того же
+    /// клиента к тому же файлу — перемотка, старый окно больше не делит
+    pub client: String,
     closed: AtomicBool,
     cancel: CancellationToken,
     opened_ms: i64,
@@ -1491,6 +1494,7 @@ impl Engine {
         limit: i64,
         measure: bool,
         preload: bool,
+        client: &str,
     ) -> anyhow::Result<Arc<Reader>> {
         let fidx = f.fidx.ok_or_else(|| anyhow::anyhow!("file is not open"))?;
         let handle = self.with(hash, |e| e.handle.clone()).flatten().ok_or_else(|| anyhow::anyhow!("torrent is closed"))?;
@@ -1504,6 +1508,7 @@ impl Engine {
             pos: AtomicI64::new(position),
             limit,
             preload,
+            client: client.to_string(),
             closed: AtomicBool::new(false),
             cancel: CancellationToken::new(),
             opened_ms: now,
@@ -1652,7 +1657,8 @@ impl Engine {
     /// лишь когда кроме призраков никого (пауза между запросами Range)
     fn sharers_of(live: &[Arc<Reader>], primary: &Arc<Reader>) -> Vec<Arc<Reader>> {
         let ghost = |r: &Arc<Reader>| r.linger_until.load(Ordering::Relaxed) != 0;
-        let mut v: Vec<Arc<Reader>> = live.iter().filter(|r| !ghost(r) && !r.preload).cloned().collect();
+        let watching: Vec<Arc<Reader>> = live.iter().filter(|r| !ghost(r) && !r.preload).cloned().collect();
+        let mut v: Vec<Arc<Reader>> = watching.iter().filter(|r| !Self::superseded(&watching, r)).cloned().collect();
         if v.is_empty() {
             v = live.iter().filter(|r| !ghost(r)).cloned().collect();
         }
@@ -1660,6 +1666,14 @@ impl Engine {
             v.push(primary.clone());
         }
         v
+    }
+
+    /// Перемотка: у того же клиента открыт более новый запрос к этому же файлу.
+    /// Плеер часто открывает новый Range, ещё не закрыв старый, — без этого
+    /// старый забирал половину окна у места, куда перемотали
+    fn superseded(watching: &[Arc<Reader>], r: &Arc<Reader>) -> bool {
+        !r.client.is_empty()
+            && watching.iter().any(|x| x.seq > r.seq && x.client == r.client && x.hash == r.hash && x.file.id == r.file.id)
     }
 
     // Окна читателей: что не вытеснять и что качать. Под st
@@ -1678,6 +1692,7 @@ impl Engine {
         let primary = Self::primary_of(&live).unwrap();
         let ghost = |r: &Arc<Reader>| r.linger_until.load(Ordering::Relaxed) != 0;
         let sharers = Self::sharers_of(&live, &primary);
+        let watching: Vec<Arc<Reader>> = live.iter().filter(|x| !ghost(x) && !x.preload).cloned().collect();
         let n = sharers.len() as i64;
         let ahead = (Self::ahead_pieces(s, pl) / n).max(1);
         let behind = Self::behind_pieces(s, pl) / n;
@@ -1709,12 +1724,12 @@ impl Engine {
                 }
                 lookahead = want.min(left);
             }
-            // Холодный старт (ещё ни байта после открытия — у нас и перемотка
-            // открывает нового читателя) и призрак при живых читателях: качать
-            // только кусок под позицией. Иначе пиры расходятся по всему окну, и
-            // кусок, которого ждёт плеер, приходит от одного пира (перемотка
-            // 0,38 с против 0,23 с у TorrCrab)
-            let idle = !r.got_byte.load(Ordering::Relaxed) || (ghost(r) && !shares);
+            // Призрак при живых читателях и старый запрос перемотавшего клиента:
+            // только кусок под позицией. Новый читатель (и после перемотки) —
+            // сразу всё окно: голову (два куска под позицией) форк rqbit и так
+            // делит между пирами, а «один кусок до первого байта» (2.0.3–2.0.4)
+            // задерживал остальной буфер — 8 МБ за 1,8 с против 0,9 с у 2.0.2
+            let idle = (ghost(r) && !shares) || Self::superseded(&watching, r);
             let lookahead = if idle { 1 } else { lookahead };
             if let Some(st) = r.stream.lock().as_ref() {
                 st.set_lookahead(lookahead.max(1) as u64, false);
@@ -1787,11 +1802,6 @@ impl Engine {
             }
         }
         if !r.got_byte.swap(true, Ordering::Relaxed) {
-            // Первые данные — окно из холодного (один кусок) становится полным
-            let s = self.settings();
-            if let Some(e) = self.st.lock().get_mut(&r.hash) {
-                Self::update_protect(e, &s);
-            }
             self.first_byte(r);
         }
         self.check_buffer(&r.hash);
@@ -1924,7 +1934,7 @@ impl Engine {
         let mut readers: Vec<(Arc<Reader>, i64, i64)> = Vec::new();
         for (i, (a, b)) in segs.iter().enumerate() {
             let last = i + 1 == segs.len();
-            match self.open_reader(hash, f, *a, *b, last, true).await {
+            match self.open_reader(hash, f, *a, *b, last, true, "").await {
                 Ok(r) => readers.push((r, *a, *b)),
                 Err(_) => {
                     for (r, _, _) in &readers {

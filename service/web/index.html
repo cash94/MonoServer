@@ -93,6 +93,7 @@ header.open #info { display: block; }
 .tsel input { margin: 0; cursor: pointer; }
 .selbar { position: sticky; top: 8px; z-index: 5; display: none; margin: 0 2px 10px; padding: 8px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--accent); box-shadow: var(--shadow); }
 .selbar.on { display: flex; }
+.selbar:not(.on) { display: none; }
 .selbar b { font-variant-numeric: tabular-nums; }
 .ip-blocked { color: var(--bad); font-size: 12px; }
 .tcard.active { border-color: rgba(60,207,116,.35); }
@@ -228,6 +229,72 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
 .ntable input[type=text], .ntable input:not([type]) { width: 100%; min-width: 120px; }
 .ntable input[type=number] { width: 70px; }
 .dot.off { background: var(--muted); box-shadow: none; }
+/* Вкладка «Кэш»: панель выбора, плитки сводки, читатели, карта, пиры */
+.cache-bar { position: sticky; top: 58px; z-index: 4; display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
+.cache-bar select { min-width: 0; font-weight: 500; box-shadow: var(--shadow); background: var(--panel); }
+.live-toggle { flex: none; display: flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); cursor: pointer; font-size: 13px; color: var(--muted); user-select: none; }
+.live-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.live-toggle input:checked ~ .live-dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(60,207,116,.2); animation: pulse 2s infinite; }
+.live-toggle input:checked ~ span:last-child { color: var(--text); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(60,207,116,0); } }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.card-head h2 { margin: 0; }
+.sum-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.sum-title { font-size: 16px; font-weight: 650; line-height: 1.3; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sum-head .pill { flex: none; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--panel2); border-radius: 12px; padding: 11px 13px; min-width: 0; }
+.tile .k { color: var(--muted); font-size: 12px; font-weight: 500; }
+.tile .v { font-size: 21px; font-weight: 700; letter-spacing: -.3px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .v small { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.tile .s { color: var(--muted); font-size: 12px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.tile .s .meter { margin-top: 6px; }
+.tile.accent { background: linear-gradient(135deg, var(--accent-bg), transparent); border: 1px solid var(--accent-bg); }
+.tile.accent .v { color: var(--accent); }
+.sum-foot { font-size: 12px; margin-top: 10px; line-height: 1.45; }
+.rd { border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; }
+.rd + .rd { margin-top: 8px; }
+.rd.watch { border-color: rgba(60,207,116,.35); }
+.rd.ghost { opacity: .72; }
+.rd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rd-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track { position: relative; height: 12px; margin: 10px 0 8px; border-radius: 6px; background: var(--empty); overflow: hidden; }
+.track i { position: absolute; top: 0; bottom: 0; }
+.track .t-win { background: var(--win2); opacity: .55; }
+.track .t-ok { background: var(--ok); }
+.track .t-pos { width: 3px; margin-left: -1px; background: var(--bad); box-shadow: 0 0 0 1px var(--panel); }
+.rd-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.rd-nums > div { display: flex; flex-direction: column; min-width: 0; font-variant-numeric: tabular-nums; }
+.rd-nums b { font-size: 16px; font-weight: 650; }
+.rd-nums span { font-size: 12px; }
+.rd-foot { font-size: 11.5px; margin-top: 6px; }
+.small-empty { padding: 14px 0; }
+.legend i.ring { background: none; box-shadow: inset 0 0 0 2px var(--bad); }
+.map-cap { color: var(--muted); font-size: 12px; margin: 10px 0 4px; }
+.map-info { margin-top: 8px; font-size: 12.5px; color: var(--muted); background: var(--panel2); border-radius: 8px; padding: 6px 10px; min-height: 30px; font-variant-numeric: tabular-nums; }
+.plist { display: flex; flex-direction: column; }
+.prow { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.prow:last-child { border-bottom: 0; }
+.p-main { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.p-main .mono { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-main b { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.p-sub { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-top: 1px; }
+.p-sub span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.p-sub span:last-child { white-space: nowrap; }
+.p-have { display: block; height: 3px; margin-top: 5px; }
+.more-btn { margin-top: 10px; width: 100%; }
+.show-sm { display: none; }
+details.diag summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; cursor: pointer; list-style: none; }
+details.diag summary::-webkit-details-marker { display: none; }
+details.diag summary h2 { margin: 0; }
+details.diag summary h2:before { content: '›'; display: inline-block; margin-right: 8px; color: var(--muted); transition: transform .15s; }
+details.diag[open] summary h2:before { transform: rotate(90deg); }
+details.diag summary .muted { font-size: 12.5px; }
+.diag-kv { margin-top: 12px; grid-template-columns: minmax(120px, auto) 1fr; }
+.diag-kv dd { text-align: left; }
+.tr-line { display: flex; flex-direction: column; margin-bottom: 4px; }
+.tr-line .mono { word-break: break-all; }
 /* Вкладки не прокручиваются за край: не помещаются — fitNav() сокращает
    подписи (nav.short), не помещаются и так — остаются значки (nav.icons) */
 @media (min-width: 701px) {
@@ -240,6 +307,7 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
 }
 @media (max-width: 1000px) {
   .info-grid { grid-template-columns: 1fr; }
+  .tiles { grid-template-columns: 1fr 1fr; }
   .top { gap: 12px; }
 }
 /* Телефон: вкладки внизу под большой палец, шапка в одну строку, крупные
@@ -267,6 +335,7 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
   main { padding: 10px 10px calc(90px + env(safe-area-inset-bottom)); }
   .card { padding: 12px; }
   .hide-sm { display: none; }
+  .show-sm { display: inline; }
   input, select, button.btn, a.btn { font-size: 16px; min-height: 42px; }
   button.btn.small, a.btn.small { font-size: 14px; min-height: 36px; padding: 4px 12px; }
   input[type=checkbox] { min-height: 0; width: 20px; height: 20px; vertical-align: -4px; }
@@ -283,6 +352,14 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
   .set-grid { grid-template-columns: 1fr; }
   .set-grid input[type=number], .set-grid input[type=text] { width: 110px; }
   #log { height: calc(100vh - 270px); min-height: 240px; font-size: 11px; }
+  .cache-bar { top: 52px; margin: 0 0 10px; }
+  .tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { padding: 9px 11px; }
+  .tile .v { font-size: 18px; }
+  .sum-title { font-size: 15px; }
+  .rd-nums b { font-size: 15px; }
+  .diag-kv { grid-template-columns: 1fr; gap: 2px; }
+  .diag-kv dt { margin-top: 6px; }
   #tip { display: none !important; }
 }
 </style>
@@ -358,15 +435,9 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
 
   <!-- ==================== Кэш ==================== -->
   <section id="tab-cache">
-    <div class="card">
-      <div class="row">
-        <select id="cache-hash" class="grow"></select>
-        <label class="muted"><input type="checkbox" id="cache-auto" checked> обновлять</label>
-        <select id="cache-scope" title="Что показывать на карте">
-          <option value="file">Файл читателя</option>
-          <option value="all">Весь торрент</option>
-        </select>
-      </div>
+    <div class="cache-bar">
+      <select id="cache-hash" class="grow" title="Какой открытый торрент показывать"></select>
+      <label class="live-toggle" title="Обновлять раз в секунду"><input type="checkbox" id="cache-auto" checked><span class="live-dot"></span><span>вживую</span></label>
     </div>
     <div id="cache-body"><div class="empty">Нет открытых торрентов — начните просмотр, и здесь появится кэш.</div></div>
   </section>
@@ -1000,7 +1071,6 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
     if (sel.innerHTML !== html) sel.innerHTML = html;
   }
   $('cache-hash').onchange = function () { cacheHash = this.value || null; cacheData = null; lastPeers = null; cacheSkeletonHash = null; showTab('cache', cacheHash); };
-  $('cache-scope').onchange = function () { if (cacheData) renderCache(); };
 
   function loadCache() {
     if (!cacheHash || cacheBusy) { if (!cacheHash) cacheSkeletonHash = null; if (!cacheHash) $('cache-body').innerHTML = '<div class="empty">Нет открытых торрентов — начните просмотр, и здесь появится кэш.</div>'; return; }
@@ -1016,30 +1086,41 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
     });
   }
 
-  function primaryReader(c) {
-    var rs = c.Readers || [];
-    for (var i = 0; i < rs.length; i++) if (rs[i].Primary) return rs[i];
-    return rs[0] || null;
-  }
-
   // Каркас вкладки строится один раз на торрент, дальше обновляются только
   // блоки и canvas: перерисовка целиком раз в секунду мигала и сбрасывала прокрутку
-  var cacheSkeletonHash = null;
+  var cacheSkeletonHash = null, mapScope = 'file', diagOpen = false;
   function cacheSkeleton(hash) {
     if (cacheSkeletonHash === hash && $('c-sum')) return;
     cacheSkeletonHash = hash;
     $('cache-body').innerHTML =
       '<div class="card" id="c-sum"></div>' +
-      '<div class="card"><h2>Читатели</h2><div id="c-readers"></div></div>' +
-      '<div class="card"><h2>Карта кусков</h2>' +
-      '<div class="legend"><span><i style="background:var(--empty)"></i>нет в кэше</span><span><i style="background:var(--part)"></i>качается (заполнение снизу)</span>' +
-      '<span><i style="background:var(--ok)"></i>готов</span><span><i style="background:var(--win2)"></i>окно читателя, ещё нет</span>' +
-      '<span><i style="background:var(--bad)"></i>позиция читателя</span></div>' +
-      '<div class="muted" id="strip-title" style="margin-top:6px"></div><canvas id="strip" height="28"></canvas>' +
-      '<div class="muted" id="map-title" style="margin-top:10px"></div><canvas id="map"></canvas></div>' +
-      '<div class="card"><h2>Пиры</h2><div id="c-peers"></div></div>';
+      '<div class="card"><div class="card-head"><h2>Кто читает</h2><span class="muted" id="c-readers-sum"></span></div><div id="c-readers"></div></div>' +
+      '<div class="card"><div class="card-head"><h2><span class="hide-sm">Карта кусков</span><span class="show-sm">Окно читателя</span></h2>' +
+        '<div class="seg hide-sm" id="map-scope"><button data-s="file"' + (mapScope === 'file' ? ' class="on"' : '') + '>Файл</button><button data-s="all"' + (mapScope === 'all' ? ' class="on"' : '') + '>Весь торрент</button></div></div>' +
+        '<div class="legend">' +
+          '<span><i style="background:var(--ok)"></i>готов</span><span><i style="background:var(--part)"></i>качается</span>' +
+          '<span><i style="background:var(--win2)"></i>окно, ждёт</span><span><i style="background:var(--empty)"></i>нет в памяти</span>' +
+          '<span><i class="ring"></i>позиция</span></div>' +
+        '<div class="map-cap" id="strip-title"></div><canvas id="strip" height="34"></canvas>' +
+        '<div class="map-cap hide-sm" id="map-title"></div><canvas id="map"></canvas>' +
+        '<div class="map-info" id="map-info">Наведите или коснитесь куска — здесь появится, что с ним.</div></div>' +
+      '<div class="card"><div class="card-head"><h2>Пиры</h2><span class="muted" id="c-peers-sum"></span></div><div id="c-peers"></div></div>' +
+      '<details class="card diag" id="c-diag-box"' + (diagOpen ? ' open' : '') + '><summary><h2>Диагностика</h2><span class="muted">старт, источники пиров, трекеры</span></summary><div id="c-diag"></div></details>';
+    var segs = $('map-scope').getElementsByTagName('button');
+    for (var i = 0; i < segs.length; i++) segs[i].onclick = function () {
+      mapScope = this.getAttribute('data-s');
+      for (var j = 0; j < segs.length; j++) segs[j].className = segs[j] === this ? 'on' : '';
+      if (cacheData) drawMap(cacheData);
+    };
+    $('c-diag-box').addEventListener('toggle', function () { diagOpen = this.open; });
   }
   function setHtml(id, html) { var el = $(id); if (el && el.innerHTML !== html) el.innerHTML = html; }
+
+  // Плитка сводки: подпись, крупное значение, мелкая строка под ним
+  function tile(k, v, sub, cls) {
+    return '<div class="tile' + (cls ? ' ' + cls : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div>' +
+      (sub ? '<div class="s">' + sub + '</div>' : '') + '</div>';
+  }
 
   function renderCache() {
     var c = cacheData, t = c.Torrent || {}, pl = c.PiecesLength;
@@ -1047,102 +1128,154 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
     var completed = 0, partial = 0;
     for (var k in c.Pieces) { if (c.Pieces[k].Completed) completed++; else partial++; }
     cacheSkeleton(c.Hash);
+    var fill = pct(c.Filled, c.Capacity);
+    var state = engineState((c.Diag && c.Diag.State) || '') || statusOf(t);
 
-    setHtml('c-sum', '<div class="row" style="justify-content:space-between"><h2>' + esc(t.title || c.Hash) + '</h2>' +
-      '<span class="muted">' + esc(engineState((c.Diag && c.Diag.State) || '') || statusOf(t)) + '</span></div>' +
+    setHtml('c-sum', '<div class="sum-head"><div class="sum-title">' + esc(t.title || c.Hash) + '</div>' +
+      '<span class="pill ' + (t.download_speed > 0 ? 'ok' : 'info') + '">' + esc(state) + '</span></div>' +
       (c.Diag && c.Diag.Error ? '<div class="err-text">' + esc(c.Diag.Error) + '</div>' : '') +
-      '<div class="stats">' +
-        stat('Скорость', '↓ ' + speed(t.download_speed) + ' · ↑ ' + speed(t.upload_speed)) +
-        stat('Пиры', (t.active_peers || 0) + ' подключено · ' + (t.half_open_peers || 0) + ' подключаются · ' + (t.pending_peers || 0) + ' ждут · сидов ' + (t.connected_seeders || 0)) +
-        stat('Кэш', bytes(c.Filled) + ' из ' + bytes(c.Capacity) + ' (' + pct(c.Filled, c.Capacity).toFixed(0) + '%)') +
-        stat('Служебный кэш', bytes(c.Pinned || 0) + ' · начало и конец файла') +
-        stat('Кусков в памяти', completed + ' готово · ' + partial + ' качается') +
-        stat('Кусок', bytes(pl) + ' · всего ' + c.PiecesCount) +
-        stat('Окно вперёд', c.ReadAheadPieces + ' кусков (' + bytes(c.ReadAheadPieces * pl) + ')' + ' · назад ' + c.BehindPieces) +
-      '</div><div class="bar" style="margin-top:10px" title="Заполнение кэша"><i style="width:' + pct(c.Filled, c.Capacity) + '%"></i></div>');
+      '<div class="tiles">' +
+        tile('Загрузка', esc(speed(t.download_speed)), 'отдача ' + esc(speed(t.upload_speed)), 'accent') +
+        tile('Пиры', (t.active_peers || 0) + '<small> / сидов ' + (t.connected_seeders || 0) + '</small>',
+          (t.half_open_peers || 0) + ' подключаются · ' + (t.pending_peers || 0) + ' в очереди') +
+        tile('Кэш', esc(bytes(c.Filled)) + '<small> ' + fill.toFixed(0) + ' %</small>',
+          'из ' + esc(bytes(c.Capacity)) + '<span class="meter"><i style="width:' + fill + '%"></i></span>') +
+        tile('Куски', completed + '<small> готово</small>', partial + ' качается · по ' + esc(bytes(pl))) +
+      '</div>' +
+      '<div class="sum-foot muted">Окно вперёд ' + esc(bytes(c.ReadAheadPieces * pl)) + ' (' + c.ReadAheadPieces + ' кусков) делят поровну все, кто смотрит · позади держится ' +
+        c.BehindPieces + ' · начало и конец файла ' + esc(bytes(c.Pinned || 0)) + ' сверх кэша</div>');
 
-    var rh = readers.length ? '' : '<div class="muted">Сейчас никто не читает — окна нет, кэш только хранит скачанное.</div>';
-    for (var i = 0; i < readers.length; i++) rh += readerCard(readers[i], c);
+    var watching = 0;
+    for (var w = 0; w < readers.length; w++) if (readerKind(readers[w]) === 'watch') watching++;
+    setHtml('c-readers-sum', readers.length ? (watching + ' смотрят' + (readers.length > watching ? ' · всего ' + readers.length : '')) : '');
+    var rh = readers.length ? '' : '<div class="empty small-empty">Сейчас никто не читает — окна нет, кэш только хранит скачанное.</div>';
+    var sorted = readers.slice().sort(function (a, b) { return kindOrder(a) - kindOrder(b) || (b.Seq || 0) - (a.Seq || 0); });
+    for (var i = 0; i < sorted.length; i++) rh += readerCard(sorted[i]);
     setHtml('c-readers', rh);
-    setHtml('c-peers', peersTable(lastPeers) + diagBlock(c.Diag));
+    setHtml('c-peers-sum', lastPeers ? peersSummary(lastPeers) : '');
+    setHtml('c-peers', peersList(lastPeers));
+    setHtml('c-diag', diagBlock(c.Diag));
     drawStrip(c);
     drawMap(c);
   }
 
-  // Состояния TorrentManager MonoTorrent — по-русски
+  // Состояния движка — по-русски
   var ENGINE_STATES = { Downloading: 'Качает', Seeding: 'Раздаёт', Metadata: 'Получает метаданные', Hashing: 'Проверка',
-    Starting: 'Запуск', Stopping: 'Останавливается', Stopped: 'Остановлен', Paused: 'Пауза', Error: 'Ошибка', FetchingHashes: 'Получает хэши' };
+    Starting: 'Запуск', Stopping: 'Останавливается', Stopped: 'Остановлен', Paused: 'Пауза', Error: 'Ошибка', FetchingHashes: 'Получает хэши',
+    Initializing: 'Запуск', Live: 'Работает' };
   function engineState(s) { return ENGINE_STATES[s] || s; }
 
   function stat(k, v) { return '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div></div>'; }
 
-  function readerCard(r, c) {
-    var pl = c.PiecesLength;
-    var posPct = pct(r.Pos, r.FileLength);
-    var winPct = pct(r.Window, r.FileLength), aheadPct = pct(r.Ahead, r.FileLength);
+  // Kind — с MonoServer 2.0.3; у прежних только Primary
+  function readerKind(r) { return r.Kind || (r.Primary ? 'watch' : 'other'); }
+  function kindOrder(r) { return { watch: 0, preload: 1, ghost: 2 }[readerKind(r)] || 3; }
+  var KIND_NAMES = { watch: ['смотрит', 'ok'], preload: ['предзагрузка', 'info'], ghost: ['пауза', ''], other: ['ждёт', ''] };
+
+  function readerCard(r) {
+    var posPct = pct(r.Pos, r.FileLength), winPct = Math.min(100 - posPct, pct(r.Window, r.FileLength));
+    var aheadPct = Math.min(winPct, pct(r.Ahead, r.FileLength));
     var ready = r.Window > 0 ? pct(r.Ahead, r.Window) : 100;
-    return '<div class="reader' + (r.Primary ? ' primary' : '') + '">' +
-      '<div class="name">' + esc(baseName(r.Path)) + '<span class="muted"> · файл ' + r.FileId + '</span>' + (r.Primary ? '<span class="badge">главный</span>' : '') + '</div>' +
-      '<div class="stats" style="margin-top:8px">' +
-        stat('Позиция', bytes(r.Pos) + ' из ' + bytes(r.FileLength) + ' (' + posPct.toFixed(1) + '%)') +
-        stat('Скачано вперёд подряд', bytes(r.Ahead) + ' из ' + bytes(r.Window) + ' (' + ready.toFixed(0) + '%)') +
-        stat('Окно, кусков', r.WindowReady + ' из ' + r.WindowPieces + ' готово') +
-        stat('Кусок читателя', r.Reader + ' (окно ' + r.Start + '–' + r.End + ')') +
+    var kind = KIND_NAMES[readerKind(r)] || KIND_NAMES.other;
+    return '<div class="rd ' + readerKind(r) + '">' +
+      '<div class="rd-head"><div class="rd-name" title="' + esc(r.Path) + '">' + esc(baseName(r.Path)) + '</div>' +
+        '<span class="pill ' + kind[1] + '">' + kind[0] + '</span></div>' +
+      '<div class="track" title="Весь файл: позиция, окно и что уже скачано">' +
+        '<i class="t-win" style="left:' + posPct + '%;width:' + winPct + '%"></i>' +
+        '<i class="t-ok" style="left:' + posPct + '%;width:' + aheadPct + '%"></i>' +
+        '<i class="t-pos" style="left:' + posPct + '%"></i></div>' +
+      '<div class="rd-nums">' +
+        '<div><span class="muted">Позиция</span><b>' + esc(bytes(r.Pos)) + '</b><span class="muted">из ' + esc(bytes(r.FileLength)) + ' · ' + posPct.toFixed(1) + ' %</span></div>' +
+        '<div><span class="muted">Готово вперёд</span><b>' + esc(bytes(r.Ahead)) + '</b><span class="muted">из ' + esc(bytes(r.Window)) + ' · ' + ready.toFixed(0) + ' %</span></div>' +
       '</div>' +
-      '<div class="muted" style="margin:8px 0 4px;font-size:12px">Файл целиком: позиция, окно и скачанное вперёд</div>' +
-      '<div class="bar"><i class="win" style="left:' + posPct + '%;width:' + winPct + '%"></i><i style="left:' + posPct + '%;width:' + aheadPct + '%"></i><i class="pos" style="left:' + posPct + '%"></i></div>' +
-      '<div class="muted" style="margin:8px 0 4px;font-size:12px">Окно вперёд: ' + bytes(r.Ahead) + ' готово подряд из ' + bytes(r.Window) + '</div>' +
-      '<div class="bar"><i style="width:' + ready + '%"></i></div>' +
+      '<div class="rd-foot muted">файл ' + r.FileId + ' · куски ' + r.Start + '–' + r.End + ' · в окне готово ' + r.WindowReady + ' из ' + r.WindowPieces + '</div>' +
       '</div>';
   }
 
-  function peersTable(peers) {
+  var peersAll = false;
+  document.addEventListener('click', function (ev) {
+    var v = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-peers-all');
+    if (v === null || v === undefined) return;
+    peersAll = v === '1';
+    setHtml('c-peers', peersList(lastPeers));
+  });
+  function peerFlags(p) {
+    var flags = [];
+    if (p.Seeder) flags.push('сид');
+    if (p.Incoming) flags.push('входящий');
+    if (p.Transport === 'uTP') flags.push('uTP');
+    if (p.Choking) flags.push('choke');
+    if (p.Encryption && p.Encryption !== 'None' && p.Encryption !== 'PlainText') flags.push(p.Encryption);
+    return flags;
+  }
+  function peersSummary(peers) {
+    var down = 0, seeds = 0;
+    for (var i = 0; i < peers.length; i++) { down += +peers[i].Down || 0; if (peers[i].Seeder) seeds++; }
+    return peers.length ? peers.length + ' · сидов ' + seeds + ' · ↓ ' + speed(down) : '';
+  }
+  // Телефон — список строк (адрес, скорость, клиент и флаги ниже), шире — таблица
+  function peersList(peers) {
     if (!peers) return '<div class="muted">Загрузка…</div>';
     if (!peers.length) return '<div class="muted">Нет подключённых пиров</div>';
-    var html = '<div class="scroll-x"><table><thead><tr><th>Адрес</th><th class="hide-sm">Клиент</th><th class="num">↓</th><th class="num">↑</th><th class="num hide-sm">Получено</th><th class="num">Есть</th><th class="num hide-sm">Запросов</th><th class="hide-sm">Флаги</th></tr></thead><tbody>';
-    for (var i = 0; i < peers.length && i < 80; i++) {
-      var p = peers[i], flags = [];
-      if (p.Seeder) flags.push('сид');
-      if (p.Incoming) flags.push('входящий');
-      if (p.Transport === 'uTP') flags.push('uTP');
-      if (p.Choking) flags.push('choke');
-      if (p.Encryption && p.Encryption !== 'None' && p.Encryption !== 'PlainText') flags.push(p.Encryption);
-      html += '<tr><td class="mono">' + esc(p.Address) + '</td><td class="hide-sm">' + esc(p.Client) + '</td>' +
-        '<td class="num">' + speed(p.Down) + '</td><td class="num">' + speed(p.Up) + '</td><td class="num hide-sm">' + bytes(p.Received) + '</td>' +
-        '<td class="num">' + (+p.Have || 0).toFixed(0) + '%</td><td class="num hide-sm">' + (p.Requests != null ? p.Requests : '') + '</td><td class="hide-sm muted">' + esc(flags.join(', ')) + '</td></tr>';
+    peers = peers.slice().sort(function (a, b) { return (+b.Down || 0) - (+a.Down || 0); });
+    var n = Math.min(peers.length, 80), i, p, html;
+    if (window.innerWidth <= 700) {
+      if (!peersAll) n = Math.min(n, 8);
+      html = '<div class="plist">';
+      for (i = 0; i < n; i++) {
+        p = peers[i];
+        var have = (+p.Have || 0);
+        html += '<div class="prow"><div class="p-main"><span class="mono">' + esc(p.Address) + '</span><b>' + esc(speed(p.Down)) + '</b></div>' +
+          '<div class="p-sub muted"><span>' + esc(p.Client || '—') + '</span><span>' + esc(peerFlags(p).concat(p.Seeder ? [] : [have.toFixed(0) + ' %']).join(' · ')) + '</span></div>' +
+          (p.Seeder ? '' : '<span class="meter p-have"><i style="width:' + Math.min(100, have) + '%"></i></span>') + '</div>';
+      }
+      if (peers.length > n || peersAll) html += '<button class="btn small more-btn" type="button" data-peers-all="' + (peersAll ? '0' : '1') + '">' +
+        (peersAll ? 'Свернуть' : 'Показать всех (' + peers.length + ')') + '</button>';
+      return html + '</div>';
+    }
+    html = '<div class="scroll-x"><table><thead><tr><th>Адрес</th><th>Клиент</th><th class="num">↓</th><th class="num">↑</th><th class="num">Получено</th><th class="num">Есть</th><th class="num">Запросов</th><th>Флаги</th></tr></thead><tbody>';
+    for (i = 0; i < n; i++) {
+      p = peers[i];
+      html += '<tr><td class="mono">' + esc(p.Address) + '</td><td>' + esc(p.Client) + '</td>' +
+        '<td class="num">' + speed(p.Down) + '</td><td class="num">' + speed(p.Up) + '</td><td class="num">' + bytes(p.Received) + '</td>' +
+        '<td class="num">' + (+p.Have || 0).toFixed(0) + '%</td><td class="num">' + (p.Requests != null ? p.Requests : '') + '</td><td class="muted">' + esc(peerFlags(p).join(', ')) + '</td></tr>';
     }
     return html + '</tbody></table></div>';
   }
 
+  // Диагностика — строками «что: значение», а не сплошным абзацем
   function diagBlock(d) {
-    if (!d) return '';
-    var f = d.Found || {}, html = '<div class="muted" style="margin-top:10px;font-size:12px">';
-    if (d.Found) {
-      html += 'Найдено пиров: трекеры ' + (f.tracker || 0) + ', DHT ' + (f.dht || 0) + ', PEX ' + (f.pex || 0) + ', локальная сеть ' + (f.lpd || 0);
-      if (f.incoming != null) html += ', входящие ' + f.incoming + (f.incoming_encrypted ? ' (с шифрованием ' + f.incoming_encrypted + ')' : '');
-      if (f.outgoing_encrypted) html += '<br>Пиров, принявших только шифрование: ' + f.outgoing_encrypted;
-    } else html += 'Найдено пиров: —';
-    var p = d.Peers;
-    if (p && p.seen != null) html += '<br>Пиры движка: известно ' + p.seen + ', подключено ' + p.live + ' (сидов ' + p.seeders + ', uTP ' + p.utp + '), подключаются ' + p.connecting + ', ждут ' + p.queued + ', не ответили ' + p.dead;
-    if (d.Rotated != null || d.RotationSupported != null) html += '<br>Медленных пиров заменено: ' + (d.RotationSupported === false ? 'недоступно (нет внутренностей MonoTorrent)' : (d.Rotated || 0));
-    if (d.PoolKnown != null) html += '<br>Запас адресов службы: известно ' + (d.PoolKnown || 0) + ', ещё не опробовано ' + (d.PoolExtra || 0) + ', подложено в движок ' + (d.PoolFed || 0);
+    if (!d) return '<div class="muted">Нет данных</div>';
+    var rows = [], f = d.Found || {};
+    function row(k, v) { rows.push('<dt>' + esc(k) + '</dt><dd>' + v + '</dd>'); }
     var st = d.Start;
     if (st) {
       var sec = function (ms) { return ms < 0 ? '—' : (ms / 1000).toFixed(1).replace('.', ',') + ' с'; };
-      html += '<br>Старт: первый пир ' + sec(st.FirstPeer) + ', метаданные ' + (st.Metadata === 0 ? 'из кэша' : sec(st.Metadata)) +
-        ', запрос данных ' + sec(st.FirstRead) + ', первый байт ' + sec(st.FirstByte) + ', ' + Math.round((st.BufferBytes || 0) / 1048576) + ' МБ подряд ' + sec(st.Buffer);
+      row('Первый пир', sec(st.FirstPeer));
+      row('Метаданные', st.Metadata === 0 ? 'из кэша' : sec(st.Metadata));
+      row('Первый байт', sec(st.FirstByte) + ' <span class="muted">(запрос через ' + sec(st.FirstRead) + ')</span>');
+      row(Math.round((st.BufferBytes || 0) / 1048576) + ' МБ подряд', sec(st.Buffer));
     }
-    if (d.Snubs != null) html += '<br>Пиры «не шлют»: случаев ' + d.Snubs + ', блоков отдано другим ' + (d.SnubCancelled || 0) + ', сейчас ' + (d.SnubbedNow || 0);
-    if (d.Boosts) html += '<br>Повторных анонсов (мало пиров): ' + d.Boosts;
-    if (d.PlainRetries) html += '<br>Повторно без шифрования: ' + d.PlainRetries + ', подключились ' + (d.PlainRetryConnected || 0);
-    if (d.Guard) html += '<br>Отказов в вытесненных кусках (вся служба): ' + (d.Guard.Supported === false ? 'недоступно' : d.Guard.Rejected + ', без ответа ' + d.Guard.Silent + ', не успели ' + d.Guard.Late);
+    if (d.Found) {
+      row('Пиров найдено', 'трекеры ' + (f.tracker || 0) + ' · DHT ' + (f.dht || 0) + ' · PEX ' + (f.pex || 0) + ' · сеть ' + (f.lpd || 0) +
+        (f.incoming != null ? ' · входящих ' + f.incoming : ''));
+      if (f.incoming_encrypted || f.outgoing_encrypted) row('С шифрованием', 'входящих ' + (f.incoming_encrypted || 0) + ' · только шифрование ' + (f.outgoing_encrypted || 0));
+    }
+    var p = d.Peers;
+    if (p && p.seen != null) row('Пиры движка', 'известно ' + p.seen + ' · подключено ' + p.live + ' (сидов ' + p.seeders + ', uTP ' + p.utp + ') · подключаются ' + p.connecting + ' · ждут ' + p.queued + ' · не ответили ' + p.dead);
+    if (d.Rotated != null || d.RotationSupported != null) row('Медленных заменено', d.RotationSupported === false ? 'недоступно' : String(d.Rotated || 0));
+    if (d.PoolKnown != null) row('Запас адресов', 'известно ' + (d.PoolKnown || 0) + ' · не опробовано ' + (d.PoolExtra || 0) + ' · подложено ' + (d.PoolFed || 0));
+    if (d.Snubs != null) row('«Не шлют»', 'случаев ' + d.Snubs + ' · блоков отдано другим ' + (d.SnubCancelled || 0) + ' · сейчас ' + (d.SnubbedNow || 0));
+    if (d.Boosts) row('Повторных анонсов', String(d.Boosts));
+    if (d.PlainRetries) row('Повтор без шифрования', d.PlainRetries + ', подключились ' + (d.PlainRetryConnected || 0));
+    if (d.Guard) row('Отказов в вытесненных', d.Guard.Supported === false ? 'недоступно' : d.Guard.Rejected + ' · без ответа ' + d.Guard.Silent + ' · не успели ' + d.Guard.Late);
     var fails = [];
     for (var k in d.Fails) fails.push(k + ' ' + d.Fails[k]);
-    if (fails.length) html += '<br>Не подключились: ' + esc(fails.join(', '));
+    if (fails.length) row('Не подключились', esc(fails.join(', ')));
     var tr = [];
-    for (var u in d.Trackers) tr.push(esc(u) + ' — ' + esc(d.Trackers[u]));
-    html += '<br>Трекеры: ' + (tr.length ? tr.join('<br>') : 'ещё не ответили');
-    return html + '</div>';
+    for (var u in d.Trackers) tr.push('<div class="tr-line"><span class="mono">' + esc(u) + '</span><span class="muted">' + esc(d.Trackers[u]) + '</span></div>');
+    row('Трекеры', tr.length ? tr.join('') : 'ещё не ответили');
+    return '<dl class="kv diag-kv">' + rows.join('') + '</dl>';
   }
 
   // Состояние куска: 0 — нет, 1 — качается (доля в frac), 2 — готов
@@ -1161,6 +1294,12 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
     var rs = c.Readers || [];
     for (var i = 0; i < rs.length; i++) if (rs[i].Reader === id) return true;
     return false;
+  }
+  // Читатель для полосы и «Файла» на карте: последний открытый из смотрящих
+  function primaryReader(c) {
+    var rs = (c.Readers || []).slice().sort(function (a, b) { return kindOrder(a) - kindOrder(b) || (b.Seq || 0) - (a.Seq || 0); });
+    for (var i = 0; i < rs.length; i++) if (rs[i].Primary) return rs[i];
+    return rs[0] || null;
   }
   // Цвета карты — из CSS-переменных темы (светлая/тёмная), перечитываются при каждой отрисовке
   var COLORS = { empty: '#232835', part: '#e0a93a', ok: '#3ccf74', win: '#1d3557', reader: '#ff5d5d' };
@@ -1197,64 +1336,138 @@ canvas { display: block; width: 100%; image-rendering: pixelated; border-radius:
     }
   }
 
-  // Полоса вокруг главного читателя: что держим позади и окно вперёд, крупно
+  // Полоса вокруг читателя: что держим позади и окно вперёд, крупно. На телефоне
+  // вместо неё и общей карты — небольшая сетка: немного прочитанного, позиция
+  // (рамка) и окно вперёд, ячейки по 14 px, не больше 8 строк
   var stripRange = null, mapGeom = null;
+  function isPhone() { return window.innerWidth <= 700; }
   function drawStrip(c) {
     themeColors();
     var cv = $('strip'), r = primaryReader(c);
     if (!cv) return;
-    if (!r) { cv.style.display = 'none'; $('strip-title').textContent = ''; stripRange = null; return; }
-    var from = Math.max(0, r.Reader - Math.min(c.BehindPieces, 20)), to = Math.min(c.PiecesCount - 1, r.End + 4);
-    if (to - from > 300) to = from + 300;
-    stripRange = { from: from, to: to };
-    $('strip-title').textContent = 'Около главного читателя: куски ' + from + '–' + to + ' (позиция ' + r.Reader + ', окно до ' + r.End + ')';
-    var g = setupCanvas(cv, 28), n = to - from + 1, cw = g.w / n;
-    for (var i = 0; i < n; i++) drawCell(g.ctx, c, from + i, i * cw, 0, cw, 28, cw > 4 ? 1 : 0);
+    if (!r) { cv.style.display = 'none'; $('strip-title').textContent = isPhone() ? 'Сейчас никто не читает' : ''; stripRange = null; return; }
+    cv.style.display = '';
+    var w = cv.clientWidth || cv.parentNode.clientWidth;
+    if (isPhone()) {
+      var size = 14, cols = Math.max(8, Math.floor(w / size)), cap = cols * 8;
+      var from = Math.max(0, r.Reader - Math.min(c.BehindPieces, cols)), to = Math.min(c.PiecesCount - 1, r.End);
+      if (to - from + 1 > cap) to = from + cap - 1;
+      var n = to - from + 1, ready = 0;
+      for (var id = r.Reader; id <= to; id++) if (pieceState(c, id).s === 2) ready++;
+      stripRange = { from: from, to: to, cols: cols, size: size };
+      $('strip-title').textContent = 'Впереди готово ' + ready + ' из ' + (to - r.Reader + 1) + ' кусков';
+      var gg = setupCanvas(cv, Math.ceil(n / cols) * size);
+      for (var i = 0; i < n; i++) drawCell(gg.ctx, c, from + i, (i % cols) * size, Math.floor(i / cols) * size, size, size, 2);
+      return;
+    }
+    var maxN = Math.max(40, Math.floor(w / 3));
+    var f = Math.max(0, r.Reader - Math.min(c.BehindPieces, 12)), t = Math.min(c.PiecesCount - 1, r.End + 4);
+    if (t - f + 1 > maxN) t = f + maxN - 1;
+    stripRange = { from: f, to: t };
+    $('strip-title').textContent = 'Рядом с позицией: куски ' + f + '–' + t;
+    var g = setupCanvas(cv, 34), m = t - f + 1, cw = g.w / m;
+    for (var j = 0; j < m; j++) drawCell(g.ctx, c, f + j, j * cw, 0, cw, 34, cw > 4 ? 1 : 0);
   }
 
   function mapRange(c) {
     var r = primaryReader(c), pl = c.PiecesLength;
-    if ($('cache-scope').value === 'file' && r && pl) {
+    if (mapScope === 'file' && r && pl) {
       return { from: Math.floor(r.FileOffset / pl), to: Math.floor((r.FileOffset + Math.max(1, r.FileLength) - 1) / pl), label: 'Файл «' + baseName(r.Path) + '»' };
     }
     return { from: 0, to: Math.max(0, c.PiecesCount - 1), label: 'Весь торрент' };
   }
 
+  // Карта: ячейка не мельче 8 px (на телефоне 10). Кусков больше, чем ячеек, —
+  // одна ячейка на k кусков подряд: яркость зелёного — доля готовых, оранжевая
+  // полоска снизу — качаются, синий фон — окно читателя, рамка — позиция
   function drawMap(c) {
     themeColors();
     var cv = $('map');
-    if (!cv || !c.PiecesCount) { if (cv) cv.style.display = 'none'; return; }
+    if (!cv || !c.PiecesCount || isPhone()) { if (cv) cv.style.display = 'none'; mapGeom = null; return; }
+    cv.style.display = '';
     var rg = mapRange(c), n = rg.to - rg.from + 1;
-    var w = cv.clientWidth || cv.parentNode.clientWidth;
-    var size = Math.max(3, Math.min(18, Math.floor(Math.sqrt(w * 320 / n))));
-    var cols = Math.max(1, Math.floor(w / size)), rows = Math.ceil(n / cols);
+    var w = cv.clientWidth || cv.parentNode.clientWidth, phone = window.innerWidth <= 700;
+    var minCell = phone ? 10 : 8, maxRows = phone ? 22 : 26;
+    var size = Math.max(minCell, Math.min(18, Math.floor(Math.sqrt(w * 320 / n))));
+    var cols = Math.max(1, Math.floor(w / size));
+    var k = Math.max(1, Math.ceil(n / (cols * maxRows)));
+    var cells = Math.ceil(n / k), rows = Math.ceil(cells / cols);
     var g = setupCanvas(cv, rows * size), gap = size >= 6 ? 1 : 0;
-    for (var i = 0; i < n; i++) drawCell(g.ctx, c, rg.from + i, (i % cols) * size, Math.floor(i / cols) * size, size, size, gap);
-    mapGeom = { from: rg.from, n: n, cols: cols, size: size };
-    $('map-title').textContent = rg.label + ': куски ' + rg.from + '–' + rg.to + ' (' + n + ')';
+    for (var i = 0; i < cells; i++) {
+      var x = (i % cols) * size, y = Math.floor(i / cols) * size;
+      if (k === 1) { drawCell(g.ctx, c, rg.from + i, x, y, size, size, gap); continue; }
+      var b = bucketOf(c, rg.from + i * k, Math.min(rg.to, rg.from + (i + 1) * k - 1));
+      drawBucket(g.ctx, b, x, y, size - gap);
+    }
+    mapGeom = { from: rg.from, to: rg.to, n: cells, cols: cols, size: size, k: k };
+    $('map-title').textContent = rg.label + ' · ' + n + ' кусков' + (k > 1 ? ', в ячейке ' + k + ' (' + bytes(k * c.PiecesLength) + ')' : '');
+  }
+  function bucketOf(c, a, z) {
+    var b = { a: a, z: z, n: z - a + 1, ok: 0, part: 0, win: false, reader: false };
+    for (var id = a; id <= z; id++) {
+      var st = pieceState(c, id);
+      if (st.s === 2) b.ok++; else if (st.s === 1) b.part++;
+      if (!b.win && inWindow(c, id)) b.win = true;
+      if (!b.reader && isReaderPiece(c, id)) b.reader = true;
+    }
+    return b;
+  }
+  function drawBucket(ctx, b, x, y, sz) {
+    ctx.fillStyle = b.win && b.ok < b.n ? COLORS.win : COLORS.empty;
+    ctx.fillRect(x, y, sz, sz);
+    if (b.ok) {
+      ctx.globalAlpha = 0.3 + 0.7 * b.ok / b.n;
+      ctx.fillStyle = COLORS.ok; ctx.fillRect(x, y, sz, sz);
+      ctx.globalAlpha = 1;
+    }
+    if (b.part) { ctx.fillStyle = COLORS.part; ctx.fillRect(x, y + sz - Math.max(2, sz / 4), sz, Math.max(2, sz / 4)); }
+    if (b.reader) { ctx.strokeStyle = COLORS.reader; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, sz - 2, sz - 2); }
   }
 
   function pieceTip(id) {
-    var c = cacheData, st = pieceState(c, id), p = c.Pieces[id];
-    var s = 'Кусок ' + id + ' · ' + (st.s === 2 ? 'готов' : st.s === 1 ? 'качается ' + Math.round(st.frac * 100) + '%' : 'нет в кэше');
+    var c = cacheData;
+    if (typeof id === 'object') {
+      var b = bucketOf(c, id.a, id.z);
+      return 'Куски ' + b.a + '–' + b.z + ' · готово ' + b.ok + ' из ' + b.n + (b.part ? ' · качается ' + b.part : '') +
+        (b.reader ? ' · позиция читателя' : b.win ? ' · в окне' : '');
+    }
+    var st = pieceState(c, id), p = c.Pieces[id];
+    var s = 'Кусок ' + id + ' · ' + (st.s === 2 ? 'готов' : st.s === 1 ? 'качается ' + Math.round(st.frac * 100) + '%' : 'нет в памяти');
     if (p && p.Priority) s += ' · приоритет ' + p.Priority;
     if (isReaderPiece(c, id)) s += ' · позиция читателя';
     else if (inWindow(c, id)) s += ' · в окне';
     return s;
   }
+  // Кусок под точкой canvas (карта или полоса) или null
+  function pieceAt(el, clientX, clientY) {
+    var rect = el.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
+    if (el.id === 'map' && mapGeom) {
+      var col = Math.floor(x / mapGeom.size), row = Math.floor(y / mapGeom.size), i = row * mapGeom.cols + col;
+      if (col < 0 || col >= mapGeom.cols || i < 0 || i >= mapGeom.n) return null;
+      if (mapGeom.k > 1) return { a: mapGeom.from + i * mapGeom.k, z: Math.min(mapGeom.to, mapGeom.from + (i + 1) * mapGeom.k - 1) };
+      return mapGeom.from + i;
+    }
+    if (el.id === 'strip' && stripRange && stripRange.cols) {
+      var sc = Math.floor(x / stripRange.size), sr = Math.floor(y / stripRange.size), si = stripRange.from + sr * stripRange.cols + sc;
+      return sc < stripRange.cols && si <= stripRange.to ? si : null;
+    }
+    if (el.id === 'strip' && stripRange) return stripRange.from + Math.floor(x / (rect.width / (stripRange.to - stripRange.from + 1)));
+    return null;
+  }
   function showTip(ev, text) { var t = $('tip'); t.textContent = text; t.style.display = 'block'; t.style.left = (ev.clientX + 12) + 'px'; t.style.top = (ev.clientY + 12) + 'px'; }
   document.addEventListener('mousemove', function (ev) {
     var el = ev.target, tip = $('tip');
     if (!cacheData || !el || (el.id !== 'map' && el.id !== 'strip')) { tip.style.display = 'none'; return; }
-    var rect = el.getBoundingClientRect(), x = ev.clientX - rect.left, y = ev.clientY - rect.top, id;
-    if (el.id === 'map' && mapGeom) {
-      var col = Math.floor(x / mapGeom.size), row = Math.floor(y / mapGeom.size), i = row * mapGeom.cols + col;
-      if (col >= mapGeom.cols || i >= mapGeom.n) { tip.style.display = 'none'; return; }
-      id = mapGeom.from + i;
-    } else if (stripRange) {
-      id = stripRange.from + Math.floor(x / (rect.width / (stripRange.to - stripRange.from + 1)));
-    } else return;
+    var id = pieceAt(el, ev.clientX, ev.clientY);
+    if (id === null) { tip.style.display = 'none'; return; }
     showTip(ev, pieceTip(id));
+  });
+  // Касание на телефоне: всплывашки нет — подпись под картой
+  document.addEventListener('click', function (ev) {
+    var el = ev.target;
+    if (!cacheData || !el || (el.id !== 'map' && el.id !== 'strip')) return;
+    var id = pieceAt(el, ev.clientX, ev.clientY);
+    if (id !== null && $('map-info')) $('map-info').textContent = pieceTip(id);
   });
   window.addEventListener('resize', function () { if (cacheData && tab === 'cache') { drawStrip(cacheData); drawMap(cacheData); } });
 

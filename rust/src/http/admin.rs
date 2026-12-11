@@ -135,7 +135,7 @@ impl Http {
             .pb("auth_required", self.accounts.require_auth() && !c.anonymous)
             .pb("master", self.accounts.master_enabled());
         w.key("auth").arr().str("basic").str("bearer").str("token").end_arr();
-        w.key("features").arr().str("users").str("user_torrents").str("traffic").str("balancer").str("torrent_meta").end_arr();
+        w.key("features").arr().str("users").str("user_torrents").str("traffic").str("balancer").str("torrent_meta").str("preload_pos").end_arr();
         w.key("user");
         if let Some(me) = c.user.as_ref().and_then(|u| self.accounts.me(&u.login, false)) {
             w.raw(&me);

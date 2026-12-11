@@ -66,7 +66,7 @@ pub struct Http {
     log: Log,
     port: u16,
     noise: Bytes,
-    preloads: Mutex<HashMap<String, (i64, tokio::sync::watch::Receiver<Option<bool>>)>>,
+    preloads: Mutex<HashMap<String, (i64, i64, tokio::sync::watch::Receiver<Option<bool>>)>>,
     avi_patches: Mutex<HashMap<String, Vec<u64>>>,
     /// Открытые без «в базу» — чьи они, пока торрент открыт (хэш → ключи зрителей)
     temp: Mutex<HashMap<String, HashSet<String>>>,
@@ -864,31 +864,39 @@ impl Http {
             return Ok(self.text(req, 404, "file index out of range"));
         };
         if req.has("preload") {
+            // pos=0…1 — продолжение просмотра (MonoServer): греть с этой доли файла
+            let from = req
+                .q("pos")
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0 && *v < 1.0)
+                .map(|v| (f.length as f64 * v) as i64)
+                .unwrap_or(0);
             // Ждём конца, пока клиент на связи; ушёл — она идёт дальше, как у TorrServer
-            let mut rx = self.start_preload(&h, f, &req.socket_ip);
+            let mut rx = self.start_preload(&h, f, from, &req.socket_ip);
             let _ = rx.wait_for(|v| v.is_some()).await;
             return Ok(self.json(req, self.status(c, &h)));
         }
         Ok(self.serve_file(req, c, &h, f).await)
     }
 
-    fn start_preload(self: &Arc<Self>, hash: &str, f: FileStat, who: &str) -> tokio::sync::watch::Receiver<Option<bool>> {
+    fn start_preload(self: &Arc<Self>, hash: &str, f: FileStat, from: i64, who: &str) -> tokio::sync::watch::Receiver<Option<bool>> {
         let mut g = self.preloads.lock();
-        if let Some((id, rx)) = g.get(hash) {
-            if *id == f.id && rx.borrow().is_none() {
+        if let Some((id, at, rx)) = g.get(hash) {
+            if *id == f.id && *at == from && rx.borrow().is_none() {
                 return rx.clone();
             }
         }
         let (tx, rx) = tokio::sync::watch::channel(None);
-        g.retain(|k, v| k != hash && v.1.borrow().is_none());
-        g.insert(hash.to_string(), (f.id, rx.clone()));
+        g.retain(|k, v| k != hash && v.2.borrow().is_none());
+        g.insert(hash.to_string(), (f.id, from, rx.clone()));
         drop(g);
         let me = self.clone();
         let hash = hash.to_string();
         let who = who.to_string();
         tokio::spawn(async move {
             let t = Instant::now();
-            me.log.add(&format!("{}: предзагрузка файла {}, {}", hash, f.id, who));
+            let at = if from > 0 { format!(" с {} ({:.1} %)", log::mb(from), from as f64 * 100.0 / f.length.max(1) as f64) } else { String::new() };
+            me.log.add(&format!("{}: предзагрузка файла {}{}, {}", hash, f.id, at, who));
             // Без клиента не бесконечно: 3 минуты без прогресса — хватит
             let progress = Mutex::new((-1i64, Instant::now()));
             let engine = me.engine.clone();
@@ -902,7 +910,7 @@ impl Http {
                 }
                 p.1.elapsed() > PRELOAD_STALL
             };
-            let ok = me.engine.preload(&hash, &f, &stalled).await;
+            let ok = me.engine.preload(&hash, &f, from, &stalled).await;
             me.log.add(&format!(
                 "{}: предзагрузка {} за {:.1} с, {} из {}",
                 hash,

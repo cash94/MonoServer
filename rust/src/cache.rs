@@ -73,6 +73,41 @@ pub struct PieceCache {
     pub total: u64,
     st: Mutex<State>,
     wake: Arc<tokio::sync::Notify>,
+    pool: Arc<Mutex<Pool>>,
+}
+
+/// Свободные буферы кусков, по длине: вытесненный кусок отдаёт память следующему,
+/// а не munmap + mmap + обнуление страниц на каждый кусок (как пул TorrCrab).
+/// Не больше 1/8 «Размера кэша»; закрытие торрента опустошает пул — память ОС
+#[derive(Default)]
+struct Pool {
+    bytes: u64,
+    by_len: HashMap<usize, Vec<Box<[u8]>>>,
+}
+
+impl Pool {
+    // Не обнуляем: недокачанный кусок не читают (хэш — после записи всех блоков)
+    fn take(pool: &Mutex<Pool>, len: usize) -> Box<[u8]> {
+        let reused = {
+            let mut g = pool.lock();
+            let b = g.by_len.get_mut(&len).and_then(Vec::pop);
+            if b.is_some() {
+                g.bytes -= len as u64;
+            }
+            b
+        };
+        reused.unwrap_or_else(|| vec![0u8; len].into_boxed_slice())
+    }
+
+    fn give(pool: &Mutex<Pool>, b: Box<[u8]>, cap: u64) {
+        let len = b.len() as u64;
+        let mut g = pool.lock();
+        if g.bytes + len > cap / 8 {
+            return;
+        }
+        g.bytes += len;
+        g.by_len.entry(b.len()).or_default().push(b);
+    }
 }
 
 impl PieceCache {
@@ -210,9 +245,13 @@ impl PieceCache {
             }
             let Ok(dropped) = torrent.drop_pieces(p..p + 1) else { break };
             if dropped.pieces().contains(&p) {
-                let mut g = self.st.lock();
-                if g.slots.remove(&p).is_some() {
+                let (slot, cap) = {
+                    let mut g = self.st.lock();
+                    (g.slots.remove(&p), g.capacity)
+                };
+                if let Some(slot) = slot {
                     done += 1;
+                    Pool::give(&self.pool, slot.data, cap);
                 }
             }
             drop(dropped);
@@ -266,7 +305,7 @@ impl PieceCache {
                 let size = self.piece_size(p) as usize;
                 let s = g.slots.entry(p).or_insert_with(|| {
                     grew = true;
-                    Slot { data: vec![0u8; size].into_boxed_slice(), verified: false, touched: now, written: 0 }
+                    Slot { data: Pool::take(&self.pool, size), verified: false, touched: now, written: 0 }
                 });
                 let n = (buf.len() - done).min(size - inp);
                 s.data[inp..inp + n].copy_from_slice(&buf[done..done + n]);
@@ -293,6 +332,7 @@ impl PieceCache {
 #[derive(Clone)]
 pub struct CacheFactory {
     caches: Arc<Mutex<HashMap<Id20, Arc<PieceCache>>>>,
+    pool: Arc<Mutex<Pool>>,
     capacity: Arc<std::sync::atomic::AtomicU64>,
     /// Какой-то кэш вырос сверх лимита — будит Engine::evict
     pub wake: Arc<tokio::sync::Notify>,
@@ -302,6 +342,7 @@ impl CacheFactory {
     pub fn new(capacity: u64) -> Self {
         Self {
             caches: Default::default(),
+            pool: Default::default(),
             capacity: Arc::new(std::sync::atomic::AtomicU64::new(capacity)),
             wake: Arc::new(tokio::sync::Notify::new()),
         }
@@ -326,7 +367,7 @@ impl CacheFactory {
             }
         }
         let st = State { capacity: self.capacity.load(std::sync::atomic::Ordering::Relaxed), ..Default::default() };
-        let c = Arc::new(PieceCache { piece_len, piece_count, total, st: Mutex::new(st), wake: self.wake.clone() });
+        let c = Arc::new(PieceCache { piece_len, piece_count, total, st: Mutex::new(st), wake: self.wake.clone(), pool: self.pool.clone() });
         g.insert(ih, c.clone());
         c
     }
@@ -336,6 +377,13 @@ impl CacheFactory {
         if let Some(c) = self.caches.lock().remove(ih) {
             c.close();
         }
+        let freed = std::mem::take(&mut *self.pool.lock());
+        drop(freed);
+    }
+
+    /// Сколько байт ждут в пуле свободных буферов
+    pub fn pooled(&self) -> u64 {
+        self.pool.lock().bytes
     }
 
     pub fn total_filled(&self) -> u64 {

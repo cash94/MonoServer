@@ -1646,6 +1646,22 @@ impl Engine {
             .cloned()
     }
 
+    /// Кто делит окно кэша поровну (как Go и TorrCrab): все, кто смотрит. Раньше
+    /// всё забирал последний открытый, и другие зрители того же торрента стояли.
+    /// Предзагрузка делит его, только пока никто не смотрит; призрак держит окно,
+    /// лишь когда кроме призраков никого (пауза между запросами Range)
+    fn sharers_of(live: &[Arc<Reader>], primary: &Arc<Reader>) -> Vec<Arc<Reader>> {
+        let ghost = |r: &Arc<Reader>| r.linger_until.load(Ordering::Relaxed) != 0;
+        let mut v: Vec<Arc<Reader>> = live.iter().filter(|r| !ghost(r) && !r.preload).cloned().collect();
+        if v.is_empty() {
+            v = live.iter().filter(|r| !ghost(r)).cloned().collect();
+        }
+        if v.is_empty() {
+            v.push(primary.clone());
+        }
+        v
+    }
+
     // Окна читателей: что не вытеснять и что качать. Под st
     fn update_protect(e: &mut Entry, s: &Settings) {
         let pl = e.pl;
@@ -1659,9 +1675,12 @@ impl Engine {
             e.window = None;
             return;
         }
-        let ahead = Self::ahead_pieces(s, pl);
-        let behind = Self::behind_pieces(s, pl);
         let primary = Self::primary_of(&live).unwrap();
+        let ghost = |r: &Arc<Reader>| r.linger_until.load(Ordering::Relaxed) != 0;
+        let sharers = Self::sharers_of(&live, &primary);
+        let n = sharers.len() as i64;
+        let ahead = (Self::ahead_pieces(s, pl) / n).max(1);
+        let behind = Self::behind_pieces(s, pl) / n;
         let mut hard = Vec::new();
         let mut soft = Vec::new();
         for r in &live {
@@ -1669,7 +1688,8 @@ impl Engine {
             let pos = r.position();
             let left = (r.file.length - pos).max(1);
             let lookahead;
-            if Arc::ptr_eq(r, &primary) {
+            let shares = sharers.iter().any(|x| Arc::ptr_eq(x, r));
+            if shares {
                 hard.push((p - behind, Self::window_end(r, pl, p + ahead)));
                 let mut want = ahead * pl as i64;
                 if r.limit > 0 {
@@ -1689,6 +1709,13 @@ impl Engine {
                 }
                 lookahead = want.min(left);
             }
+            // Холодный старт (ещё ни байта после открытия — у нас и перемотка
+            // открывает нового читателя) и призрак при живых читателях: качать
+            // только кусок под позицией. Иначе пиры расходятся по всему окну, и
+            // кусок, которого ждёт плеер, приходит от одного пира (перемотка
+            // 0,38 с против 0,23 с у TorrCrab)
+            let idle = !r.got_byte.load(Ordering::Relaxed) || (ghost(r) && !shares);
+            let lookahead = if idle { 1 } else { lookahead };
             if let Some(st) = r.stream.lock().as_ref() {
                 st.set_lookahead(lookahead.max(1) as u64, false);
             }
@@ -1701,6 +1728,7 @@ impl Engine {
             }
         }
         let pp = Self::piece_of(&primary, pl);
+        let ahead = if sharers.iter().any(|x| Arc::ptr_eq(x, &primary)) { ahead } else { 2 };
         e.window = Some(Window {
             primary: pp,
             primary_end: pp.max(Self::window_end(&primary, pl, pp + ahead - 1)),
@@ -1757,6 +1785,11 @@ impl Engine {
             }
         }
         if !r.got_byte.swap(true, Ordering::Relaxed) {
+            // Первые данные — окно из холодного (один кусок) становится полным
+            let s = self.settings();
+            if let Some(e) = self.st.lock().get_mut(&r.hash) {
+                Self::update_protect(e, &s);
+            }
             self.first_byte(r);
         }
         self.check_buffer(&r.hash);
@@ -1868,8 +1901,10 @@ impl Engine {
     }
 
     /// Предзагрузка, как у TorrServer: PreloadCache % кэша — начало файла и
-    /// параллельно конец (последние max(кусок, 8 МБ)). До конца или прерывания
-    pub async fn preload(&self, hash: &str, f: &FileStat, aborted: &(dyn Fn() -> bool + Sync)) -> bool {
+    /// параллельно конец (последние max(кусок, 8 МБ)). from > 0 — продолжение
+    /// просмотра (MonoServer): объём греется вокруг этого места файла, а от
+    /// начала — только заголовок. До конца или прерывания
+    pub async fn preload(&self, hash: &str, f: &FileStat, from: i64, aborted: &(dyn Fn() -> bool + Sync)) -> bool {
         let s = self.settings();
         let size = f.length.min(s.cache_size * s.preload_cache / 100);
         if size <= 0 {
@@ -1880,30 +1915,23 @@ impl Engine {
             return true;
         }
         let pl = self.with(hash, |e| e.pl).unwrap_or(0) as i64;
-        let tail = pl.max(8 << 20);
-        let mut head_end = size - tail;
-        if head_end < 0 {
-            head_end = size;
-        }
-        head_end = head_end.min(f.length);
-        let tail_start = f.length - tail;
-        let with_tail = tail_start > head_end;
-        if !with_tail {
-            head_end = size;
-        }
-        let total = if with_tail { head_end + (f.length - tail_start) } else { head_end };
+        // Куски [начало, конец) в порядке открытия: главным станет последний
+        let segs = Self::preload_segments(f.length, size, pl, from);
+        let total: i64 = segs.iter().map(|x| x.1 - x.0).sum();
 
-        // Конец — первым: главным должно стать начало (последний открытый)
-        let rt = if with_tail { self.open_reader(hash, f, tail_start, -1, false, true).await.ok() } else { None };
-        let rh = match self.open_reader(hash, f, 0, head_end, true, true).await {
-            Ok(r) => r,
-            Err(_) => {
-                if let Some(r) = &rt {
-                    self.close_reader(r, 0);
+        let mut readers: Vec<(Arc<Reader>, i64, i64)> = Vec::new();
+        for (i, (a, b)) in segs.iter().enumerate() {
+            let last = i + 1 == segs.len();
+            match self.open_reader(hash, f, *a, *b, last, true).await {
+                Ok(r) => readers.push((r, *a, *b)),
+                Err(_) => {
+                    for (r, _, _) in &readers {
+                        self.close_reader(r, 0);
+                    }
+                    return false;
                 }
-                return false;
             }
-        };
+        }
         let stop_gen = {
             let mut g = self.st.lock();
             let Some(e) = g.get_mut(hash) else { return false };
@@ -1914,8 +1942,7 @@ impl Engine {
         };
         let failed = AtomicBool::new(false);
         let yielded: Mutex<Option<String>> = Mutex::new(None);
-        let head_done = AtomicI64::new(0);
-        let tail_done = AtomicI64::new(0);
+        let done: Vec<AtomicI64> = readers.iter().map(|_| AtomicI64::new(0)).collect();
         let stop = || {
             if failed.load(Ordering::Relaxed) {
                 return true;
@@ -1927,47 +1954,33 @@ impl Engine {
             y.is_some() || aborted()
         };
         let report = || {
-            let v = head_done.load(Ordering::Relaxed) + tail_done.load(Ordering::Relaxed);
+            let v: i64 = done.iter().map(|d| d.load(Ordering::Relaxed)).sum();
             if let Some(e) = self.st.lock().get_mut(hash) {
                 e.preloaded_bytes = v;
             }
         };
-        let tail_job = async {
-            let Some(rt) = &rt else { return };
-            let mut buf = vec![0u8; 64 * 1024];
-            while rt.position() < f.length && !stop() {
-                let want = (buf.len() as i64).min(f.length - rt.position()) as usize;
-                match self.read_until(rt, &mut buf[..want], &stop).await {
-                    Ok(n) if n > 0 => {
-                        tail_done.store(rt.position() - tail_start, Ordering::Relaxed);
-                        report();
-                    }
-                    _ => {
-                        failed.store(true, Ordering::Relaxed);
-                        return;
-                    }
-                }
-            }
-        };
-        let head_job = async {
-            let mut buf = vec![0u8; 64 * 1024];
-            while rh.position() < head_end && !stop() {
-                let want = (buf.len() as i64).min(head_end - rh.position()) as usize;
-                match self.read_until(&rh, &mut buf[..want], &stop).await {
-                    Ok(n) if n > 0 => {
-                        head_done.store(rh.position(), Ordering::Relaxed);
-                        report();
-                    }
-                    _ => {
-                        failed.store(true, Ordering::Relaxed);
-                        break;
+        let jobs = readers.iter().zip(done.iter()).map(|((r, a, b), d)| {
+            let (stop, report, failed) = (&stop, &report, &failed);
+            async move {
+                let mut buf = vec![0u8; 64 * 1024];
+                while r.position() < *b && !stop() {
+                    let want = (buf.len() as i64).min(*b - r.position()) as usize;
+                    match self.read_until(r, &mut buf[..want], stop).await {
+                        Ok(n) if n > 0 => {
+                            d.store(r.position() - a, Ordering::Relaxed);
+                            report();
+                        }
+                        _ => {
+                            failed.store(true, Ordering::Relaxed);
+                            break;
+                        }
                     }
                 }
+                // Свой кусок готов — читателя закрываем: главным становится следующий
+                self.close_reader(r, 0);
             }
-            // Начало готово — его читатель закрываем: конец становится главным
-            self.close_reader(&rh, 0);
-        };
-        tokio::join!(tail_job, head_job);
+        });
+        futures::future::join_all(jobs).await;
         {
             let now = self.now();
             if let Some(e) = self.st.lock().get_mut(hash) {
@@ -1975,8 +1988,7 @@ impl Engine {
                 e.keep_until_ms = now + PRELOAD_KEEP_MS;
             }
         }
-        self.close_reader(&rh, 0);
-        if let Some(r) = &rt {
+        for (r, _, _) in &readers {
             self.close_reader(r, 0);
         }
         if let Some(y) = yielded.lock().clone() {
@@ -1984,6 +1996,42 @@ impl Engine {
             return true;
         }
         !failed.load(Ordering::Relaxed)
+    }
+
+    /// Что греть: [начало, конец) в порядке открытия читателей (главный — последний).
+    /// Обычно — конец файла (max(кусок, 8 МБ)) и начало на остаток объёма.
+    /// from > 0: конец, заголовок (столько же от начала) и окно на остаток —
+    /// четверть до места, три четверти после: место по таймкоду примерное
+    fn preload_segments(len: i64, size: i64, pl: i64, from: i64) -> Vec<(i64, i64)> {
+        let edge = pl.max(8 << 20);
+        if len <= 0 {
+            return Vec::new();
+        }
+        if from <= 0 || from >= len || size >= len {
+            let mut head_end = size - edge;
+            if head_end < 0 {
+                head_end = size;
+            }
+            head_end = head_end.min(len);
+            let tail_start = len - edge;
+            if tail_start > head_end {
+                return vec![(tail_start, len), (0, head_end)];
+            }
+            return vec![(0, size.min(len))];
+        }
+        let head_end = edge.min(len);
+        let tail_start = (len - edge).max(head_end);
+        let win = (size - 2 * edge).max(size / 2).max(pl).min(tail_start - head_end);
+        let mut segs = Vec::new();
+        if tail_start < len {
+            segs.push((tail_start, len));
+        }
+        segs.push((0, head_end));
+        if win > 0 {
+            let start = (from - win / 4).clamp(head_end, tail_start - win);
+            segs.push((start, start + win));
+        }
+        segs
     }
 
     /// Причина остановить идущую предзагрузку: плеер этого же файла открыт дольше 10 с
@@ -2147,16 +2195,30 @@ impl Engine {
             offset: i64,
             seq: i64,
             primary: bool,
+            ahead: i64,
+            kind: &'static str,
         }
         let mut readers: Vec<View> = Vec::new();
         if pl > 0 {
             let live: Vec<Arc<Reader>> = e.readers.iter().filter(|r| !r.closed.load(Ordering::Relaxed)).cloned().collect();
             let primary = Self::primary_of(&live);
+            let sharers = primary.as_ref().map(|p| Self::sharers_of(&live, p)).unwrap_or_default();
+            let n = sharers.len().max(1) as i64;
             for r in &live {
                 let p = Self::piece_of(r, pl);
+                // Доля окна: у делящих — поровну, у прочих — кусок под позицией и следующий
+                let mine = if sharers.iter().any(|x| Arc::ptr_eq(x, r)) { (ahead / n).max(1) } else { 2 };
                 readers.push(View {
+                    ahead: mine,
+                    kind: if r.linger_until.load(Ordering::Relaxed) != 0 {
+                        "ghost"
+                    } else if r.preload {
+                        "preload"
+                    } else {
+                        "watch"
+                    },
                     piece: p,
-                    end: p.max(Self::window_end(r, pl, p + ahead - 1)),
+                    end: p.max(Self::window_end(r, pl, p + mine - 1)),
                     file_id: r.file.id,
                     path: r.file.path.clone(),
                     pos: r.position(),
@@ -2206,7 +2268,7 @@ impl Engine {
         w.end_obj().key("Readers").arr();
         for r in &readers {
             let left = (r.length - r.pos).max(0);
-            let window = (ahead * pl as i64).min(left);
+            let window = (r.ahead * pl as i64).min(left);
             let run = cache.as_ref().map(|c| c.verified_run((r.offset + r.pos) as u64, window as u64) as i64).unwrap_or(0);
             let in_window = pieces.iter().filter(|p| p.verified && p.id as i64 >= r.piece && p.id as i64 <= r.end).count() as i64;
             w.obj()
@@ -2219,6 +2281,7 @@ impl Engine {
                 .pi("FileLength", r.length)
                 .pi("FileOffset", r.offset)
                 .pb("Primary", r.primary)
+                .ps("Kind", r.kind)
                 .pi("Seq", r.seq)
                 .pi("Ahead", run)
                 .pi("Window", window)
@@ -2372,7 +2435,8 @@ impl Engine {
             let g = self.st.lock();
             (g.len(), g.values().filter(|e| e.open).count())
         };
-        let filled = self.factory.total_filled() as i64;
+        // Кэш кусков вместе с пулом свободных буферов — это тоже память кэша
+        let filled = (self.factory.total_filled() + self.factory.pooled()) as i64;
         let (rss, peak, threads) = process_memory();
         let public = s.public_end_point().map(|p| format!("{}:{}", p.0, p.1)).unwrap_or_default();
         w.obj()

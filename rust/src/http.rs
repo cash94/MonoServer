@@ -1078,7 +1078,8 @@ impl Http {
                     return Some((Err(std::io::Error::other("адрес заблокирован")), (g, -1, avi)));
                 }
             }
-            let mut buf = vec![0u8; CHUNK_SIZE.min(left as usize)];
+            // min в i64: на 32-битных left > 4 ГБ в usize заворачивается (см. Engine::read)
+            let mut buf = vec![0u8; (CHUNK_SIZE as i64).min(left) as usize];
             match g.http.engine.read(&g.reader, &mut buf).await {
                 Ok(n) if n > 0 => {
                     buf.truncate(n);

@@ -1752,7 +1752,9 @@ impl Engine {
             return Err(());
         }
         self.touch(&r.hash);
-        let want = buf.len().min((r.file.length - pos) as usize);
+        // Сначала min в i64: на 32-битных (armv7, VIDAA) остаток > 4 ГБ в usize
+        // заворачивается, и в точке длина − k·2³² выходило 0 — «конец файла»
+        let want = (buf.len() as i64).min(r.file.length - pos) as usize;
         let buf = &mut buf[..want];
         let waited = &r.waited;
         let fut = futures::future::poll_fn(|cx| {

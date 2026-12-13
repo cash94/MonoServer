@@ -1,7 +1,7 @@
 // TorrServer для Samsung Tizen 5.5 — обвязка Tizen. На Tizen 5.5 служба не может
 // запустить ни одну программу и загрузить свою .so (см. ffprobe-service в TorrStream-Tizen), так что
 // официальный TorrServer (Go) там не работает. Эта служба — TorrServer на C#:
-// MonoTorrent (TorrEngine.cs) и API TorrServer MatriX на 8090 (HttpApi.cs), так
+// MonoTorrent (TorrEngine.cs) и API TorrServer MatriX на 8099 (HttpApi.cs), так
 // что TorrStream и Lampa видят её как обычный TorrServer.
 // Стартует вместе с телевизором (on-boot), ещё её будит страница пакета
 // (app/). Данные — каталог данных приложения: база торрентов,
@@ -45,7 +45,7 @@ namespace TorrStreamTorrServer
             catch (Exception e)
             {
                 Tizen.Log.Error(LogTag, "start: " + e);
-                // Чаще всего — порт 8090 уже занят другим TorrServer (служба no-cover)
+                // Чаще всего — порт 8099 уже занят другой программой
                 ShowToast("MonoServer не запустился: " + e.Message);
             }
         }

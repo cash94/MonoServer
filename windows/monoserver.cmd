@@ -1,7 +1,7 @@
 @echo off
 rem MonoServer (TorrServer на C#) для Windows: запуск с выбором порта и автозапуск.
 rem
-rem   monoserver.cmd             — спросит порт (Enter — 8090), проверит, свободен ли, и запустит
+rem   monoserver.cmd             — спросит порт (Enter — 8099), проверит, свободен ли, и запустит
 rem   monoserver.cmd 8091        — без вопроса
 rem   monoserver.cmd install     — запускать при входе в Windows (спросит порт) и запустить сейчас
 rem   monoserver.cmd uninstall   — убрать автозапуск
@@ -17,7 +17,7 @@ set "DATA=%LOCALAPPDATA%\monoserver"
 set "OLD_DATA=%LOCALAPPDATA%\torrserver-tizen"
 set "AUTORUN=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\MonoServer.cmd"
 set "OLD_AUTORUN=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\TorrServer-Tizen.cmd"
-set "DEFAULT_PORT=8090"
+set "DEFAULT_PORT=8099"
 
 if not exist "%EXE%" (
     echo Рядом со скриптом нет MonoServer.exe — распакуйте архив целиком.

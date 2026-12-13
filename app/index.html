@@ -12,12 +12,14 @@
   127.0.0.1 работает только на самом телевизоре. IP — из webapis.network
   (нужен webapis.js), иначе из /version службы (lan_ips).
   OK на «Поддержать разработчика» — QR-код, «Назад» — закрыть его или выйти.
-  ES5: Tizen 3–5 — движок Chrome 47–69.
+  Та же страница — в пакете для webOS (LG, rust/tools/build-webos.py): отличия —
+  под флагом LG: службу запускает luna-вызов, IP даёт connectionmanager.
+  ES5: Tizen 3–5 — движок Chrome 47–69, webOS 3 — Chrome 38.
 -->
 <script src="$WEBAPIS/webapis/webapis.js"></script>
 <style>
   html, body { margin: 0; height: 100%; background: #0b0b0f; color: #fff; overflow: hidden; }
-  body { font-family: "SamsungOne", Roboto, Arial, sans-serif; }
+  body { font-family: "SamsungOne", "LG Smart UI", Roboto, Arial, sans-serif; }
   .wrap { position: absolute; top: 50%; left: 50%; width: 1200px; margin-left: -600px; -webkit-transform: translateY(-50%); transform: translateY(-50%); text-align: center; }
   h1 { font-size: 52px; margin: 0 0 24px; }
   h1 span { color: #ff8c00; }
@@ -56,7 +58,7 @@
     <p class="how">Откройте <b id="setup-url"></b> на телефоне или компьютере, введите этот код и задайте пароль администратора</p>
   </div>
   <div class="support focused" id="support">Поддержать разработчика</div>
-  <p class="hint">MonoServer на телевизоре: работает в фоне и запускается вместе с ним.<br>
+  <p class="hint"><span id="hint">MonoServer на телевизоре: работает в фоне и запускается вместе с ним.</span><br>
     В TorrStream включите «Использовать TorrServer, установленный на этом устройстве» — адрес подставится сам.<br>«Назад» — выход</p>
 </div>
 <div id="qr">
@@ -69,13 +71,73 @@
 <script>
 (function () {
   var SERVICE = 'online.torrstream.torrserver';
-  var PORT = 8090;
+  var PORT = 8099;
   var QR_URL = 'https://cash94.github.io/msx/qr-code.png';
   var statusEl = document.getElementById('status');
   var addrEl = document.getElementById('addr');
   var detailEl = document.getElementById('detail');
   var qrEl = document.getElementById('qr');
   var qrImg = document.getElementById('qr-img');
+
+  // ---- webOS (LG) ----
+  var LG = !!(window.PalmServiceBridge && (window.PalmSystem || window.webOSSystem));
+  var LG_SERVICE = 'luna://online.torrstream.monoserver.service';
+  var lgIp = '', lgCalls = [];
+
+  // Вызов Luna: cb(ответ) — один раз; ссылку держим, иначе объект соберёт сборщик мусора
+  function luna(uri, params, ms, cb) {
+    var bridge, done = false;
+    var finish = function (r) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      lgCalls.splice(lgCalls.indexOf(bridge), 1);
+      cb(r);
+    };
+    var timer = setTimeout(function () { finish({ returnValue: false, errorText: 'нет ответа за ' + ms / 1000 + ' с' }); }, ms);
+    try {
+      bridge = new window.PalmServiceBridge();
+      lgCalls.push(bridge);
+      bridge.onservicecallback = function (text) {
+        var r = null;
+        try { r = JSON.parse(text); } catch (e) { }
+        finish(r || { returnValue: false, errorText: 'ответ не разобрать' });
+      };
+      bridge.call(uri, JSON.stringify(params));
+    } catch (e) { finish({ returnValue: false, errorText: e.message }); }
+  }
+
+  // IP телевизора: провод, затем Wi-Fi; на старых webOS служба называется иначе
+  function lgFindIp(cb) {
+    var names = ['com.webos.service.connectionmanager', 'com.palm.connectionmanager'];
+    var ask = function (i) {
+      if (i >= names.length) { cb(); return; }
+      luna('luna://' + names[i] + '/getStatus', {}, 3000, function (r) {
+        lgIp = (r.wired && r.wired.ipAddress) || (r.wifi && r.wifi.ipAddress) || '';
+        if (lgIp) cb(); else ask(i + 1);
+      });
+    };
+    ask(0);
+  }
+
+  function lgStart() {
+    show('Запускаю службу…');
+    luna(LG_SERVICE + '/start', { by: 'app', autostart: true }, 60000, function (r) {
+      if (r.returnValue === false) launchError = r.errorText || 'ошибка ' + (r.errorCode || '');
+      else {
+        if (r.error) launchError = r.error;
+        if (r.port) PORT = r.port;
+        // Телевизор не принял задачу автозапуска — не обещаем
+        if (!r.autostart) {
+          document.getElementById('hint').textContent = 'MonoServer на телевизоре работает в фоне. После включения телевизора его запустит TorrStream или это приложение; ' +
+            'сам вместе с телевизором — с root (Homebrew Channel).';
+        }
+      }
+      // Служба уже дождалась сервера: не отвечает — причину она и назвала
+      if (launchError) tries = MAX_TRIES - 3;
+      check();
+    });
+  }
 
   function show(text, cls, addr, detail) {
     statusEl.textContent = text;
@@ -85,6 +147,7 @@
   }
 
   function exitApp() {
+    if (LG) { window.close(); return; }
     try { tizen.application.getCurrentApplication().exit(); } catch (e) { try { window.close(); } catch (e2) { } }
   }
 
@@ -101,7 +164,7 @@
   // Пульт: OK — QR-код (единственная кнопка, фокус всегда на ней), «Назад» — закрыть его или выйти
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode;
-    if (k === 10009 || k === 27 || k === 8) {
+    if (k === 10009 || k === 461 || k === 27 || k === 8) {
       e.preventDefault();
       if (qrOpen()) qrEl.className = ''; else exitApp();
     } else if (k === 13) {
@@ -113,6 +176,7 @@
   qrEl.onclick = function () { qrEl.className = ''; };
 
   function tvIp() {
+    if (LG) return lgIp;
     try { if (window.webapis && webapis.network && webapis.network.getIp) return webapis.network.getIp() || ''; } catch (e) { }
     return '';
   }
@@ -231,7 +295,7 @@
       probe(base, function (r) {
         if (r.kind === 'none') { misses.push(base.replace(/^http:\/\//, '') + ' — ' + r.why); next(); return; }
         if (r.kind === 'other') {
-          show('На порту 8090 — другой TorrServer', 'bad', shownAddr(base, null),
+          show('На порту ' + PORT + ' — другой TorrServer', 'bad', shownAddr(base, null),
             'Отвечает «' + r.echo + '», а не MonoServer: он запустился раньше и занял порт, MonoServer поэтому не работает. ' +
             'Пользуйтесь им — или удалите его (или выключите его автозапуск) и перезагрузите телевизор, чтобы работал MonoServer');
           return;
@@ -271,6 +335,7 @@
     show('Служба недоступна по адресу', 'bad', '', why);
   }
 
+  if (LG) { lgFindIp(lgStart); return; }
   try {
     tizen.application.launch(SERVICE, function () { }, function (e) { launchError = (e && (e.message || e.name)) || 'ошибка'; });
   } catch (e) { launchError = e.message || String(e); }

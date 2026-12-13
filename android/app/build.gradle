@@ -21,6 +21,9 @@ android {
         targetSdkVersion 28
         versionCode vMajor * 10000 + vMinor * 100 + vPatch
         versionName serviceVersion
+        // Один APK на обе архитектуры: система сама берёт свою (64-битная — arm64-v8a,
+        // большинство приставок и Fire TV — armeabi-v7a)
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
     }
 
     // Подпись release-сборки — ключом из секретов CI (.github/workflows/build.yml):
@@ -43,21 +46,15 @@ android {
             minifyEnabled false
             if (ksFile) signingConfig signingConfigs.release
         }
+        // Эмулятор: служба для x86 кладётся в src/debug/jniLibs/<abi>/libmonoserver.so вручную
+        debug {
+            ndk { abiFilters 'x86', 'x86_64' }
+        }
     }
 
     // targetSdk 28 lint считает ошибкой и рубит release — а он нужен намеренно
     lint {
         checkReleaseBuilds false
-    }
-
-    // Отдельный APK на архитектуру: в каждом свои Mono и библиотеки
-    splits {
-        abi {
-            enable true
-            reset()
-            include 'arm64-v8a', 'armeabi-v7a', 'x86_64'
-            universalApk false
-        }
     }
 
     packagingOptions {

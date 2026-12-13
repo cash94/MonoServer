@@ -14,6 +14,7 @@ import android.provider.Settings
  *   BOOT_COMPLETED не приходит, — ещё и служба спец. возможностей KeepAliveService);
  * - открывать приложение при включении устройства;
  * - запускать сервер, когда приложение открылось.
+ * Выбран внешний сервер (Server.external) — свой сам не запускается.
  */
 object Autostart {
     private const val PREFS = "autostart"
@@ -34,12 +35,12 @@ object Autostart {
 
     /** При открытии приложения */
     fun runOnOpen(ctx: Context) {
-        if (serverOnOpen(ctx) && !ServerService.running) ServerService.start(ctx)
+        if (serverOnOpen(ctx) && !Server.external(ctx) && !ServerService.running) ServerService.start(ctx)
     }
 
     /** При включении устройства: из BootReceiver или из службы спец. возможностей — что раньше */
     fun runOnBoot(ctx: Context, from: String) {
-        if (serverOnBoot(ctx) && !ServerService.running) {
+        if (serverOnBoot(ctx) && !Server.external(ctx) && !ServerService.running) {
             ServerService.init(ctx)
             ServerService.log("Автозапуск ($from)")
             ServerService.start(ctx)

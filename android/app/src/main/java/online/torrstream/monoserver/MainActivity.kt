@@ -24,6 +24,7 @@ import androidx.appcompat.app.AppCompatActivity
 /**
  * Главный экран: адрес сервера, запуск/остановка, работа в фоне, автозапуск и
  * обслуживание (настройки, журнал). Состояние с версией — значком в шапке.
+ * Выбран внешний сервер — вместо своего показан он: отвечает ли и какой версии.
  *
  * Разметка собирается кодом (Ui.kt). На широком экране — телевизоре или планшете —
  * две колонки, на телефоне одна. Всё, что нажимается, принимает фокус пульта.
@@ -42,7 +43,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var accessRow: Ui.StatusRow
     private lateinit var accessBtn: Button
     private lateinit var bootHint: TextView
+    private lateinit var playerBtn: Button
     private var lastRunning: Boolean? = null
+    /** Для какого сервера собран экран: сменили в «Внешнем сервере» — собрать заново */
+    private var external = false
+    /** Внешний сервер: что ответил на /echo (null — молчит) и спрашивали ли уже */
+    @Volatile private var remoteVersion: String? = null
+    @Volatile private var remoteAsked = false
+    private var remoteAskAt = 0L
 
     private val tick = object : Runnable {
         override fun run() {
@@ -54,6 +62,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ServerService.init(this)
+        external = Server.external(this)
         setContentView(buildLayout())
         // Автозапуск при открытии — только при настоящем открытии, не при повороте экрана
         if (savedInstanceState == null) {
@@ -62,11 +71,25 @@ class MainActivity : AppCompatActivity() {
         }
         // На телевизоре фокус сразу на главной кнопке — иначе первое нажатие
         // пульта уходит на поиск, куда его поставить
-        if (Ui.isTv(this)) startStop.requestFocus()
+        if (Ui.isTv(this)) firstFocus().requestFocus()
     }
+
+    /** Кнопка запуска; у внешнего сервера её нет */
+    private fun firstFocus(): View = if (external) playerBtn else startStop
 
     override fun onResume() {
         super.onResume()
+        if (external != Server.external(this)) {
+            external = !external
+            lastRunning = null
+            setContentView(buildLayout())
+            if (Ui.isTv(this)) firstFocus().requestFocus()
+        }
+        // Адрес внешнего тоже могли сменить
+        remoteAsked = false
+        remoteVersion = null
+        remoteAskAt = 0
+        playerBtn.text = "Плеер: ${Players.label(this)}"
         handler.post(tick)
     }
 
@@ -130,7 +153,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Адрес
-        val addrCard = Ui.card(this, "Адрес сервера")
+        val addrCard = Ui.card(this, if (external) "Внешний сервер" else "Адрес сервера")
         addressView = Ui.text(this, if (wide) 24f else 26f, Ui.ACCENT, bold = true).apply {
             // Выделять/копировать адрес — только на телефоне: на телевизоре
             // выделяемый текст забирал бы фокус пульта
@@ -146,7 +169,10 @@ class MainActivity : AppCompatActivity() {
             if (ServerService.running) ServerService.stop(this) else ServerService.start(this)
             handler.postDelayed({ refresh() }, 300)
         }
-        addrCard.addView(startStop, Ui.matchWidth())
+        if (!external) addrCard.addView(startStop, Ui.matchWidth())
+        addrCard.addView(Ui.button(this, if (external) "Изменить внешний сервер" else "Внешний сервер…") {
+            startActivity(Intent(this, ExternalServerActivity::class.java))
+        }, Ui.matchWidth(if (external) 0 else dp(10)))
         // Не запустился / падает — причина здесь, подробности в журнале
         serverError = Ui.text(this, 13f, Ui.ERR).apply {
             setPadding(dp(4), dp(8), 0, 0)
@@ -155,19 +181,37 @@ class MainActivity : AppCompatActivity() {
         addrCard.addView(serverError)
         left.addView(addrCard, Ui.matchWidth())
 
+        // Просмотр по magnet-ссылкам из других приложений (PlayActivity)
+        val playCard = Ui.card(this, "Magnet-ссылки")
+        playCard.addView(Ui.text(this, if (wide) 12f else 13f, Ui.MUTED).apply {
+            text = "Откройте magnet-ссылку в любом приложении и выберите MonoServer: после предзагрузки видео запустится в плеере."
+            setPadding(0, 0, 0, dp(if (wide) 8 else 10))
+            setLineSpacing(0f, 1.15f)
+        })
+        playerBtn = Ui.button(this, "Плеер: ${Players.label(this)}") {
+            Players.showChoice(this) { playerBtn.text = "Плеер: ${Players.label(this)}" }
+        }
+        playCard.addView(playerBtn, Ui.matchWidth())
+        playCard.addView(Ui.ToggleRow(this, "Сохранять такие торренты в списке сервера") { on ->
+            Players.setSaveTorrents(this, on)
+        }.apply { checked = Players.saveTorrents(this@MainActivity) }, Ui.matchWidth(dp(8)))
+        // У внешнего сервера правая колонка пуста: фон и автозапуск нужны только своему
+        if (external && wide) right.addView(playCard, Ui.matchWidth()) else left.addView(playCard, Ui.matchWidth(gap))
+
         // Обслуживание
         val toolsCard = Ui.card(this, "Обслуживание")
         val toolsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        toolsRow.addView(Ui.button(this, "Настройки") {
+        // Настройки — сервера на этом устройстве; у внешнего они в его веб-интерфейсе
+        if (!external) toolsRow.addView(Ui.button(this, "Настройки") {
             startActivity(Intent(this, SettingsActivity::class.java))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
         toolsRow.addView(Ui.button(this, "Журнал") {
             startActivity(Intent(this, LogActivity::class.java))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         toolsCard.addView(toolsRow, Ui.matchWidth())
         // Страница самой службы: торренты, состояние движка. На ТВ браузера может не быть
         toolsCard.addView(Ui.button(this, "Веб-интерфейс сервера") {
-            val url = "http://127.0.0.1:${Env.port(this)}/"
+            val url = Server.current(this).base + "/"
             if (!Autostart.open(this, Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {
                 Toast.makeText(this, "Нет браузера — откройте $url на другом устройстве по адресу сервера", Toast.LENGTH_LONG).show()
             }
@@ -196,7 +240,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         bgCard.addView(accessBtn, Ui.matchWidth(dp(6)))
-        right.addView(bgCard, Ui.matchWidth())
+        if (!external) right.addView(bgCard, Ui.matchWidth())
 
         // Автозапуск
         val autoCard = Ui.card(this, "Автозапуск")
@@ -224,11 +268,12 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         autoCard.addView(bootHint)
-        right.addView(autoCard, Ui.matchWidth(gap))
+        if (!external) right.addView(autoCard, Ui.matchWidth(gap))
 
         return ScrollView(this).apply {
             setBackgroundColor(Ui.BG)
             isFillViewport = true
+            isFocusable = false
             // Прокрутка идёт за фокусом пульта сама; полоса только мешает
             isVerticalScrollBarEnabled = !tv
             addView(root)
@@ -237,6 +282,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetTextI18n")
     private fun refresh() {
+        if (external) { refreshExternal(); return }
         val running = ServerService.running
         val port = Env.port(this)
         val ips = Env.lanAddresses()
@@ -289,6 +335,28 @@ class MainActivity : AppCompatActivity() {
         // Кнопка под фокусом пульта пропала (экономию батареи отключили) — без
         // этого фокус повис бы в пустоте
         if (focused != null && !focused.isShown) startStop.requestFocus()
+    }
+
+    /** Внешний сервер: спрашиваем /echo раз в 5 с, не в главном потоке */
+    @SuppressLint("SetTextI18n")
+    private fun refreshExternal() {
+        val base = Server.address(this)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now >= remoteAskAt) {
+            remoteAskAt = now + 5000
+            Thread({
+                val v = Server.echo(base)
+                handler.post { if (base == Server.address(this)) { remoteVersion = v; remoteAsked = true } }
+            }, "external-echo").start()
+        }
+        val v = remoteVersion
+        addressView.text = base
+        localView.text = v ?: if (remoteAsked) "Не отвечает — проверьте, включён ли он и в той же ли сети это устройство" else "Подключение…"
+        statePill.text = if (v != null) "Внешний" else if (remoteAsked) "Нет связи" else "Подключение…"
+        stateDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (v != null) Ui.OK else if (remoteAsked) Ui.ERR else Ui.WARN)
+        }
     }
 
     private fun show(v: View, on: Boolean) {

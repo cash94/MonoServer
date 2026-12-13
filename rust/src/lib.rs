@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub const DEFAULT_PORT: u16 = 8090;
+pub const DEFAULT_PORT: u16 = 8099;
 
 /// Служба целиком до `stop`; код выхода (1 — порт занят)
 pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl std::future::Future<Output = ()>) -> i32 {

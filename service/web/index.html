@@ -572,7 +572,7 @@ details.diag summary .muted { font-size: 12.5px; }
     <div class="card">
       <h2>Этот сервер — мастер (главный)</h2>
       <p class="muted" style="margin-top:0">Когда здесь смотрят уже столько человек, сколько указано, новых зрителей сервер перенаправляет (HTTP 302) на узел, где есть место. Кто уже смотрит — остаётся, где смотрел. На узлах нет мест — смотрит здесь.<br>
-        Как настроить: на каждом подчинённом сервере (узле) откройте эту же вкладку и скопируйте его ключ из блока ниже → здесь «Добавить узел»: адрес узла, каким его видят зрители (например <span class="mono">http://1.2.3.4:8090</span>), и этот ключ → включите «Перенаправлять на узлы» → «Сохранить».</p>
+        Как настроить: на каждом подчинённом сервере (узле) откройте эту же вкладку и скопируйте его ключ из блока ниже → здесь «Добавить узел»: адрес узла, каким его видят зрители (например <span class="mono">http://1.2.3.4:8099</span>), и этот ключ → включите «Перенаправлять на узлы» → «Сохранить».</p>
       <label class="switch-row"><input type="checkbox" id="ms-enabled"><span><b>Перенаправлять на узлы</b><small id="ms-now">—</small></span></label>
       <div class="row" style="margin-top:10px">
         <label class="muted">Зрителей здесь, не больше <input type="number" id="ms-local" min="0" max="10000" style="width:80px"></label>
@@ -2057,7 +2057,7 @@ details.diag summary .muted { font-size: 12.5px; }
       var n = nodesDraft[i];
       html += '<tr data-i="' + i + '"><td>' + (i + 1) + '</td>' +
         '<td><input data-n="name" value="' + esc(n.name) + '" placeholder="VPS 1"></td>' +
-        '<td><input data-n="url" value="' + esc(n.url) + '" placeholder="http://1.2.3.4:8090"></td>' +
+        '<td><input data-n="url" value="' + esc(n.url) + '" placeholder="http://1.2.3.4:8099"></td>' +
         '<td><input data-n="key" value="' + esc(n.key) + '" placeholder="ключ узла" class="mono"></td>' +
         '<td class="num"><input type="number" data-n="max" min="0" value="' + n.max + '"></td>' +
         '<td><input type="checkbox" data-n="enabled"' + (n.enabled ? ' checked' : '') + '></td>' +

@@ -6,7 +6,7 @@
 MonoServer-Tizen.wgt — гибрид, как TorrServer от no-cover/torr-streaming и
 службы TorrStream-Tizen: страница app/ (запуск службы и её состояние) и
 .NET-служба service/ (TorrServer на C#, MonoTorrent, API TorrServer MatriX на
-8090). Раскладка пакета:
+8099). Раскладка пакета:
   config.xml, tizen-manifest.xml   — в корне (package службы = package страницы)
   bin/  shared/res/  res/          — .NET-служба (из её .tpk)
   res/wgt/                         — страница, её config.xml тоже здесь

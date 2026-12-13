@@ -7,3 +7,5 @@ local.properties
 # Собирает tools/fetch-runtime.py — в git не храним
 app/src/main/jniLibs/
 app/src/main/assets/torrserver.zip
+# Служба под эмулятор (x86) — для проверки debug-сборки
+app/src/debug/jniLibs/

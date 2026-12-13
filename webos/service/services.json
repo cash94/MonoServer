@@ -1,0 +1,37 @@
+{
+    "id": "online.torrstream.monoserver.service",
+    "description": "MonoServer service",
+    "services": [
+        {
+            "name": "online.torrstream.monoserver.service",
+            "description": "MonoServer service",
+            "commands": [
+                {
+                    "name": "status",
+                    "description": "Состояние сервера",
+                    "public": true
+                },
+                {
+                    "name": "start",
+                    "description": "Запустить сервер",
+                    "public": true
+                },
+                {
+                    "name": "stop",
+                    "description": "Остановить сервер",
+                    "public": true
+                },
+                {
+                    "name": "hold",
+                    "description": "Подписка: приложение открыто",
+                    "public": true
+                },
+                {
+                    "name": "autostart",
+                    "description": "Запуск вместе с телевизором",
+                    "public": true
+                }
+            ]
+        }
+    ]
+}

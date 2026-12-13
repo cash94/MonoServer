@@ -9,7 +9,7 @@ namespace TorrStreamTorrServer
 {
     public class TorrServerHost
     {
-        public const int DefaultPort = 8090;
+        public const int DefaultPort = 8099;
 
         public readonly LogRing Journal = new LogRing(2000);
         public TorrEngine Engine { get; private set; }

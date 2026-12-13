@@ -3,7 +3,7 @@
   MonoServer: отдельный пакет со службой TorrServer на C#
   (service/, MonoTorrent) для Tizen 5.5, где официальный TorrServer
   не запускается: служба там не может исполнить ни одну программу. API — как у
-  TorrServer MatriX на :8090, TorrStream находит её сам (torrents.js:
+  TorrServer MatriX на :8099, TorrStream находит её сам (torrents.js:
   TizenTorrServer), по IP телевизора.
   Эта страница — только запуск службы и её состояние (index.html).
   Собирается гибридом: tools/build.py (страница + .NET-служба).

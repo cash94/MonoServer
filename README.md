@@ -1,8 +1,8 @@
 # MonoServer
 
-TorrServer на C# (MonoTorrent): на телевизоре Samsung (Tizen), в Linux,
+TorrServer на C# (MonoTorrent): на телевизорах Samsung (Tizen) и LG (webOS), в Linux,
 Windows и Android — служба с API [TorrServer](https://github.com/YouROK/TorrServer)
-MatriX на порту 8090. До 1.0.18 называлась TorrServer-Tizen (репозиторий —
+MatriX на порту 8099. До 1.0.18 называлась TorrServer-Tizen (репозиторий —
 `cash94/TorrServer-Tizen`, старые ссылки GitHub перенаправляет сюда).
 [TorrStream](https://github.com/cash94/TorrStream-Tizen), Lampa и другие
 клиенты видят её как обычный TorrServer.
@@ -11,11 +11,16 @@ MatriX на порту 8090. До 1.0.18 называлась TorrServer-Tizen (
 и загрузить свою `.so` (и файлом, и из памяти — «Operation not permitted»,
 «failed to map segment»), поэтому официальный TorrServer (Go) там не работает.
 Управляемый код .NET — работает. На Tizen 6 и новее эта служба — альтернатива
-[no-cover/torr-streaming](https://github.com/no-cover/torr-streaming): обе
-занимают порт 8090, ставьте одну.
+[no-cover/torr-streaming](https://github.com/no-cover/torr-streaming) (та на порту 8090).
 
 Та же служба есть и для Linux (x64, arm64) и Windows — без установки .NET, и
-приложением для Android (порт 8099).
+приложением для Android.
+
+Порт по умолчанию — **8099** (до 2.0.6 — 8090): так MonoServer не мешает обычному
+TorrServer, который занимает 8090. Службы Linux и Windows, поставленные раньше, при
+обновлении остаются на своём порту. На телевизоре Samsung порт меняется вместе с
+пакетом: TorrStream на самом телевизоре найдёт его сам, а в других клиентах, где адрес
+вписан вручную, замените `:8090` на `:8099`.
 
 ## Установка на телевизор
 
@@ -34,15 +39,35 @@ DUID телевизора).
 Служба запускается вместе с телевизором. Значок «MonoServer» — её
 запуск вручную и состояние: адрес, версия, движок. В TorrStream: Настройки →
 TorrServer → «Использовать TorrServer, установленный на этом устройстве» —
-адрес (IP телевизора, порт 8090) подставится сам; «Об устройстве» → «TorrServer на ТВ».
+адрес (IP телевизора, порт 8099) подставится сам; «Об устройстве» → «TorrServer на ТВ».
 
 Ставилась версия под именем `TorrServer-Tizen.wgt` (до 1.0.18) или
 `TorrStream-TorrServer.wgt` (до 1.0.9) — новая ставится поверх: id пакета тот
 же (`TorrServr1.TorrServer`), служба та же (`online.torrstream.torrserver`).
 
+## Телевизоры LG (webOS)
+
+`MonoServer-webOS.ipk` из [релизов](../../releases/latest) — сервер 2.x (Rust) с той же
+страницей, что на Samsung: адрес, состояние, код первого входа.
+
+- **Из TorrStream** (с Homebrew Channel): Настройки → TorrServer → «Использовать
+  TorrServer, установленный на этом устройстве» → «Установить MonoServer».
+- **Вручную:** [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) →
+  Apps → Install → файл ipk; или `ares-install MonoServer-webOS.ipk`.
+
+Автозапуск включается, когда MonoServer открыли на телевизоре. С root (Homebrew Channel)
+его запускает скрипт в `init.d`, без root — постоянная задача ActivityManager: по сигналу
+загрузки, а если телевизор его не даст — проверкой раз в 5 минут. Порт 8099; занят другой программой — 18099 (страница покажет адрес).
+Данные — `/media/developer/monoserver`, если телевизор даёт туда писать.
+
+Устройство: `webos/service/service.js` — служба Luna
+`online.torrstream.monoserver.service` (`status`, `start`, `stop`, `hold`), программа
+под armv7 — рядом; с root её запускает `monoserver.sh` через Homebrew Channel. Сборка —
+`rust/tools/build-webos.py --exe MonoServer` (программа из `linux-musl-arm`).
+
 ## Linux
 
-Одной командой — служба systemd с автозапуском (спросит порт, Enter — 8090,
+Одной командой — служба systemd с автозапуском (спросит порт, Enter — 8099,
 проверит, свободен ли; программу для x64 или arm64 скачает из релиза).
 Программа ставится в `/opt/monoserver`, служба — в
 `/etc/systemd/system/monoserver.service` (понадобится sudo), работает от имени
@@ -98,11 +123,11 @@ journalctl -u monoserver -f
 
 ```
 tar xzf MonoServer-linux-x64.tar.gz
-./MonoServer 8090 ~/ts-mono
+./MonoServer 8099 ~/ts-mono
 ```
 
 Аргументы — HTTP-порт и каталог данных (база торрентов, настройки, кэш DHT и
-метаданных); по умолчанию 8090 и временный каталог. Для Raspberry Pi и других
+метаданных); по умолчанию 8099 и временный каталог. Для Raspberry Pi и других
 ARM — `MonoServer-linux-arm64.tar.gz` (64-битная система). Порт для пиров
 случайный, он записан в `settings.json` (`PeersListenPort`) — откройте его в
 брандмауэре, если нужны входящие соединения.
@@ -139,7 +164,7 @@ ADM, запуск вместе с NAS, данные — `/volume1/MonoServer`. �
 
 `MonoServer-windows-x64.zip` (или `-arm64`) из [релизов](../../releases/latest) —
 .NET ставить не нужно. Распакуйте и запустите `monoserver.cmd`: спросит порт
-(Enter — 8090), проверит, свободен ли (занят — скажет кем), и запустит службу.
+(Enter — 8099), проверит, свободен ли (занят — скажет кем), и запустит службу.
 
 | Команда | Что делает |
 |---|---|
@@ -155,9 +180,9 @@ ADM, запуск вместе с NAS, данные — `/volume1/MonoServer`. �
 
 ## Android (телефоны, приставки, телевизоры)
 
-`MonoServer-Android-armeabi-v7a.apk` (большинство приставок и Fire TV, 32-битные
-системы) или `MonoServer-Android-arm64-v8a.apk` (64-битные телефоны) из
-[релизов](../../releases/latest). Служба там на порту **8099** — не мешает
+`MonoServer-Android-armeabi-v7a.apk` из [релизов](../../releases/latest) — один
+APK на 32- и 64-битные устройства (armeabi-v7a и arm64-v8a), нужную часть система
+берёт сама. Служба там на порту **8099** — не мешает
 оригинальному TorrServer (8090), если он тоже стоит; порт меняется в настройках.
 
 В приложении: адрес сервера для TorrStream, Lampa и других клиентов, запуск и
@@ -165,19 +190,27 @@ ADM, запуск вместе с NAS, данные — `/volume1/MonoServer`. �
 ограничения скорости, ретрекеры — те же, что у TorrServer), **Журнал**,
 веб-интерфейс службы. Работает и с пультом.
 
+**Magnet-ссылки из других приложений.** Откройте magnet-ссылку в браузере или в
+приложении без своего клиента TorrServer и выберите MonoServer: появится окно
+предзагрузки — постер, название, пиры, скорость, полоса прогресса, — а когда буфер
+набран, видео запустится в плеере. В раздаче несколько видео — сначала список серий.
+Плеер выбирается на главном экране или в самом окне (VLC, MX Player, Just Player, любой,
+кто открывает видео по ссылке); «Спрашивать каждый раз» — по умолчанию. Торренты, открытые
+так, в список сервера не попадают — это тоже переключатель на главном экране.
+
+**Внешний сервер.** «Внешний сервер…» на главном экране — адрес MonoServer или
+TorrServer на другом устройстве (с `http://`/`https://` или без, порт можно не
+указывать), логин и пароль, если на нём включён вход. Magnet-ссылки тогда открываются
+через него, а сервер на этом устройстве останавливается и сам не запускается.
+
 Работа в фоне: на главном экране — «Отключить экономию батареи» и «Спец.
 возможности» → включить «MonoServer — работа в фоне». Пока эта служба включена,
 система не выгружает приложение, а после перезагрузки она же запускает сервер
 (на приставках, где не приходит сигнал о загрузке). Экран она не читает.
 
-Как устроено: служба та же (`service/*.cs`, сборка `service/mono` под .NET
-Framework 4.7.2), запускается отдельной программой под **Mono из пакетов
-Termux** — он собран под Android (bionic) для armeabi-v7a, arm64-v8a и x86_64.
-.NET от Microsoft для Android-процессов есть только для arm64, в Termux .NET тоже
-без 32-битного ARM. Mono в Termux собран без TLS, поэтому HTTPS службы
-(ретрекеры, постеры, .torrent по ссылке, HTTP-трекеры) — через OpenSSL из того же
-Termux (`service/mono/OpenSslHttpHandler.cs`, `Http.cs`), с корневыми
-сертификатами Android. Сборка APK — `android/` (см. ниже).
+Как устроено: служба та же, что на остальных системах (`rust/`), — отдельная
+программа `libmonoserver.so` рядом с библиотеками приложения, её запускает и
+останавливает `ServerService`. Сборка APK — `android/` (см. ниже).
 
 ## Как устроено
 
@@ -475,7 +508,7 @@ Termux (`service/mono/OpenSslHttpHandler.cs`, `Http.cs`), с корневыми
   сменить пароль, ключ для ссылок, их торренты, удалить), кто сейчас смотрит,
   трафик по дням и по пользователям, «Мастер-сервер» (узлы и ключ этого сервера как узла).
   Вкладки не уезжают за край: в узкой шапке подписи короче, в совсем узкой — одни значки.
-  Открывается с телефона или ПК: `http://<IP телевизора>:8090/`. Без входа
+  Открывается с телефона или ПК: `http://<IP телевизора>:8099/`. Без входа
   `/version` отвечает коротко (имя, версия — для страницы Tizen), `/log` — 401.
 - `AviFix.cs` — AVI с XviD/DivX для Samsung, как «samsung tv fix» у TorrServer:
   плееру телевизора (User-Agent с Tizen, SMART-TV, Samsung, SEC_HHP, Maple) FourCC
@@ -487,7 +520,7 @@ Termux (`service/mono/OpenSslHttpHandler.cs`, `Http.cs`), с корневыми
 `app/` — страница пакета: запуск службы, состояние и адрес — IP телевизора
 (`webapis.network`, иначе `lan_ips` из `/version`), а не 127.0.0.1, который работает
 только на самом ТВ; кнопка «Поддержать разработчика» — QR-код с сайта. `tools/make_icon.py` — значок.
-Если что-то не так, страница пишет причину: «На порту 8090 — другой TorrServer» (его
+Если что-то не так, страница пишет причину: «На порту 8099 — другой TorrServer» (его
 `/echo` без «MonoServer» — занял порт раньше), «MonoServer отвечает, но не запустился»
 (с текстом ответа `/version`), «Служба запущена, но торрент-движок нет», «Служба
 недоступна по адресу» (какие адреса пробовали, ошибка запуска службы системой, как
@@ -510,18 +543,18 @@ python tools/build.py [--version 1.0.38] [--linux]
 `MonoServer-Android-*.apk` и пакеты ASUSTOR `MonoServer-ASUSTOR-*.apk`
 (`tools/build-asustor.py` из архивов Linux — см. [asustor/README.md](asustor/README.md#сборка)).
 
-APK для Android (нужны .NET SDK 8+, JDK 11+ и Android SDK — `ANDROID_HOME` или
+APK для Android (нужны Rust, NDK, JDK 11+ и Android SDK — `ANDROID_HOME` или
 `android/local.properties`):
 
 ```
-python android/tools/fetch-runtime.py --abi armeabi-v7a --abi arm64-v8a
+python rust/tools/build.py --android
 cd android && ./gradlew :app:assembleRelease
 ```
 
-`fetch-runtime.py` собирает `service/mono`, берёт Mono и OpenSSL из пакетов Termux
-(только библиотеки, нужные по DT_NEEDED) и сборки Mono, на которые ссылается служба:
-`android/app/src/main/jniLibs/<abi>` и `assets/torrserver.zip`. Для проверки в
-эмуляторе — `--abi x86_64` и `assembleDebug`. В CI release-APK подписывается ключом
+`build.py --android` кладёт службу обеих архитектур в
+`android/app/src/main/jniLibs/<abi>/libmonoserver.so`, APK получается один на обе. Для
+проверки в эмуляторе — служба под x86 или x86_64 в `android/app/src/debug/jniLibs/<abi>/`
+и `assembleDebug`. В CI release-APK подписывается ключом
 из секретов `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` (те же,
 что у TorrStream-AndroidServer); без них в релиз идут debug-APK — каждый раз с
 новым ключом, поверх прежней версии они не ставятся.

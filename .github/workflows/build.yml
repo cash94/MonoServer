@@ -3,7 +3,7 @@
 # musl x64/arm64/arm, Windows x64 — zig; Android — NDK раннера; libmonoserver.so для
 # Tizen) → Samsung Tizen: MonoServer-Tizen6.wgt (6+, Rust: rust/tools/build-tizen.py) и
 # MonoServer-Tizen.wgt (ниже 6, C# и MonoTorrent: tools/build.py, service/), пакеты ASUSTOR
-# из архивов Linux, APK (Gradle). APK подписывается ключом из секретов KEYSTORE_B64,
+# из архивов Linux, MonoServer-webOS.ipk (rust/tools/build-webos.py), APK (Gradle). APK подписывается ключом из секретов KEYSTORE_B64,
 # KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD; без них — debug-APK.
 # Пакет для ТВ без подписи: сертификат Samsung привязан к телевизору (DUID),
 # подписывает тот, кто ставит, — Apps2Samsung или Tizen Studio.
@@ -60,6 +60,15 @@ jobs:
           python3 tools/build.py --version "$VER"
           ls -la dist/MonoServer-Tizen*
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: webOS
+        run: |
+          python3 rust/tools/build-webos.py --exe rust/target/armv7-unknown-linux-musleabihf/release/MonoServer --version "$VER"
+          ls -la dist/MonoServer-webOS.ipk
+
       - name: ASUSTOR
         run: |
           python3 tools/build-asustor.py --version "$VER"
@@ -89,9 +98,10 @@ jobs:
             ./gradlew :app:assembleDebug --no-daemon --console=plain
             KIND=debug
           fi
-          for abi in arm64-v8a armeabi-v7a; do
-            cp "app/build/outputs/apk/$KIND/app-$abi-$KIND.apk" "../dist/MonoServer-Android-$abi.apk"
-          done
+          # Один APK на armeabi-v7a и arm64-v8a. Имя прежнее: на него ведут постоянные ссылки
+          cp "app/build/outputs/apk/$KIND/app-$KIND.apk" ../dist/MonoServer-Android-armeabi-v7a.apk
+          unzip -l ../dist/MonoServer-Android-armeabi-v7a.apk | grep -q lib/armeabi-v7a/libmonoserver.so
+          unzip -l ../dist/MonoServer-Android-armeabi-v7a.apk | grep -q lib/arm64-v8a/libmonoserver.so
           ls -la ../dist
 
       - name: Релиз
@@ -106,7 +116,8 @@ jobs:
             dist/MonoServer-linux-x64.tar.gz dist/MonoServer-linux-arm64.tar.gz dist/MonoServer-linux-arm.tar.gz \
             dist/MonoServer-linux-musl-x64.tar.gz dist/MonoServer-linux-musl-arm64.tar.gz dist/MonoServer-linux-musl-arm.tar.gz \
             dist/MonoServer-windows-x64.zip \
-            dist/MonoServer-Android-armeabi-v7a.apk dist/MonoServer-Android-arm64-v8a.apk \
+            dist/MonoServer-Android-armeabi-v7a.apk \
+            dist/MonoServer-webOS.ipk \
             dist/MonoServer-ASUSTOR-x64.apk dist/MonoServer-ASUSTOR-arm64.apk $PRE \
             --title "MonoServer ${GITHUB_REF_NAME#v}" \
             --notes-file rust/RELEASE-NOTES.md

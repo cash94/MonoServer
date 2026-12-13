@@ -1,0 +1,6 @@
+{
+    "name": "online.torrstream.monoserver.service",
+    "version": "2.0.6",
+    "description": "MonoServer: запуск TorrServer на телевизоре LG",
+    "main": "service.js"
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # MonoServer (TorrServer на C#) для Linux: служба systemd или запуск в терминале.
 #
-#   ./monoserver.sh install     — поставить службу и запустить (спросит порт, Enter — 8090)
+#   ./monoserver.sh install     — поставить службу и запустить (спросит порт, Enter — 8099)
 #   ./monoserver.sh update      — обновить службу до последнего релиза (порт прежний)
 #   ./monoserver.sh uninstall   — остановить и удалить службу (данные остаются)
 #   ./monoserver.sh status      — состояние службы и адрес
@@ -34,7 +34,7 @@ set -u
 
 NAME="monoserver"
 OLD_NAME="torrserver-tizen"   # до 1.0.18
-DEFAULT_PORT=8090
+DEFAULT_PORT=8099
 REPO="cash94/MonoServer"
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 SRC_BIN="$HERE/MonoServer"

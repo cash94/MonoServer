@@ -2,7 +2,7 @@
 // Сам сервер — Rust: libmonoserver.so (rust/src/ffi.rs) в своём процессе через
 // dlopen, а не вышло — программа res/monoserver-armv7 дочерним процессом. На Tizen 5.5
 // не работает ни то, ни другое — там MonoServer-Tizen.wgt (C#, MonoTorrent).
-// Не запустился — на 8090 отвечает сама обвязка причиной (503), плюс уведомление.
+// Не запустился — на 8099 отвечает сама обвязка причиной (503), плюс уведомление.
 using System;
 using System.IO;
 using System.Net;
@@ -17,7 +17,7 @@ namespace MonoServerTizen
     class Program : ServiceApplication
     {
         const string LogTag = "MonoServer";
-        const int Port = 8090;
+        const int Port = 8099;
 
         [DllImport("libdl.so.2")] static extern IntPtr dlopen(string file, int mode);
         [DllImport("libdl.so.2")] static extern IntPtr dlsym(IntPtr handle, string name);
@@ -244,7 +244,7 @@ namespace MonoServerTizen
             return e == IntPtr.Zero ? "?" : Marshal.PtrToStringAnsi(e);
         }
 
-        // Причина — в журнал, на экран и на 8090: TorrStream («Об устройстве» →
+        // Причина — в журнал, на экран и на 8099: TorrStream («Об устройстве» →
         // TorrServer на ТВ) и браузер с телефона увидят её по адресу службы
         void Fail(string text)
         {
@@ -258,7 +258,7 @@ namespace MonoServerTizen
             }
             catch (Exception e)
             {
-                Tizen.Log.Error(LogTag, "8090: " + e.Message);
+                Tizen.Log.Error(LogTag, Port + ": " + e.Message);
                 return;
             }
             byte[] body = Encoding.UTF8.GetBytes(text + "\n");

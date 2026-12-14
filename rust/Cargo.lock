@@ -1369,7 +1369,7 @@ dependencies = [
 [[package]]
 name = "librqbit"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1433,7 +1433,7 @@ dependencies = [
 [[package]]
 name = "librqbit-bencode"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -1449,7 +1449,7 @@ dependencies = [
 [[package]]
 name = "librqbit-buffers"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "bytes",
  "librqbit-clone-to-owned",
@@ -1460,7 +1460,7 @@ dependencies = [
 [[package]]
 name = "librqbit-clone-to-owned"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "bytes",
 ]
@@ -1468,7 +1468,7 @@ dependencies = [
 [[package]]
 name = "librqbit-core"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1497,7 +1497,7 @@ dependencies = [
 [[package]]
 name = "librqbit-dht"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "anyhow",
  "backon",
@@ -1544,7 +1544,7 @@ dependencies = [
 [[package]]
 name = "librqbit-lsd"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "anyhow",
  "atoi",
@@ -1563,7 +1563,7 @@ dependencies = [
 [[package]]
 name = "librqbit-peer-protocol"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "anyhow",
  "bitvec",
@@ -1583,7 +1583,7 @@ dependencies = [
 [[package]]
 name = "librqbit-sha1-wrapper"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "assert_cfg",
  "aws-lc-rs",
@@ -1592,7 +1592,7 @@ dependencies = [
 [[package]]
 name = "librqbit-tracker-comms"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -1620,7 +1620,7 @@ dependencies = [
 [[package]]
 name = "librqbit-upnp"
 version = "9.1.0"
-source = "git+https://github.com/cash94/rqbit?branch=monoserver#8aec6df9110e8893349443bb028cdce172324e17"
+source = "git+https://github.com/cash94/rqbit?branch=monoserver#ac18ab2f082237c24bc132ef8209b69b0a7f276c"
 dependencies = [
  "anyhow",
  "bstr",
@@ -1768,7 +1768,7 @@ dependencies = [
 
 [[package]]
 name = "monoserver"
-version = "2.0.6"
+version = "2.0.7"
 dependencies = [
  "anyhow",
  "bytes",

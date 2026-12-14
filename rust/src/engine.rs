@@ -2,7 +2,7 @@
 // как TorrEngine.cs у C#-версии (окно главного читателя, призраки 15 с,
 // закрытие по простою, база db.json, метаданные в cache/metadata)
 use crate::accounts::{TorrentRef, UserTorrent};
-use crate::cache::{CacheFactory, PieceCache};
+use crate::cache::{Bytes, CacheFactory, PieceCache};
 use crate::file_order;
 use crate::json::{self, W};
 use crate::log::{self, Log};
@@ -15,10 +15,10 @@ use librqbit::limits::LimitsConfig;
 use librqbit::storage::StorageFactoryExt;
 use librqbit::{
     AddTorrent, AddTorrentOptions, FileStream, FileStreamOptions, ListenerMode, ListenerOptions, Magnet,
-    ManagedTorrent, PeerStatsFilter, PeerStatsFilterState, Session, SessionOptions,
+    ManagedTorrent, PeerConnectionOptions, PeerStatsFilter, PeerStatsFilterState, Session, SessionOptions,
 };
 use parking_lot::{Mutex, RwLock};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::io::SeekFrom;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
@@ -58,6 +58,19 @@ const SLOW_WAIT_MS: i64 = 2000;
 /// Сколько живёт читатель после запроса, отданного до конца
 pub const READER_LINGER_MS: i64 = 15000;
 const PRELOAD_YIELD_MS: i64 = 10000;
+// Запросов к одному пиру сразу — не больше (по 16 КБ; пир может назвать меньше)
+const MAX_REQUESTS: usize = 500;
+// Делить между пирами все куски окна: целый кусок (до 32 МБ) у одного медленного
+// пира — место, на котором плеер потом встаёт
+const SPLIT_PIECES: usize = 4096;
+/// Начало и конец файла, которые держатся отдельно от «Размера кэша»
+const EDGE_BYTES: i64 = 8 << 20;
+/// Меньше окно вперёд не бывает, сколько бы зрителей его ни делило
+const MIN_AHEAD: i64 = 4 << 20;
+/// Через сколько прочитанных байт сдвигать окна
+const WINDOW_STEP: i64 = 1 << 20;
+/// Столько после перемотки старый запрос того же клиента считается брошенным
+const STILL_READING_MS: i64 = 3000;
 const TRIM_DELAY_MS: i64 = 10000;
 const LATE_TRIM_DELAY_MS: i64 = 120000;
 const STAT_NAMES: [&str; 6] =
@@ -126,6 +139,8 @@ pub struct Reader {
     closed: AtomicBool,
     cancel: CancellationToken,
     opened_ms: i64,
+    /// Когда последний раз отдал данные
+    read_ms: AtomicI64,
     waited: AtomicBool,
     got_byte: AtomicBool,
     /// Призрак: запрос отдан до конца, а окно держится до этого времени; 0 — читает
@@ -175,7 +190,8 @@ pub struct Entry {
     pub preloaded_bytes: i64,
     pub preload_size: i64,
     preload_stop: i64,
-    pinned_file: Option<usize>,
+    /// Чьи начало и конец закреплены и считались ли они в байтах
+    pinned_file: Option<(usize, bool)>,
     window: Option<Window>,
     diag: Diag,
     gate: Arc<tokio::sync::Mutex<()>>,
@@ -912,6 +928,9 @@ impl Engine {
             piece_reclaim: true,
             stream_only: true,
             peer_limit: Some(Self::peer_limit(&self.settings.read())),
+            // Очередь запросов к пиру — полсекунды его скорости, а не всегда 2 МБ: у
+            // медленного это 7 с, и перемотка ждала, пока он отдаст старое место
+            peer_opts: Some(PeerConnectionOptions { max_request_window: Some(MAX_REQUESTS), paced_requests: true, ..Default::default() }),
             trackers: if trackers.is_empty() { None } else { Some(trackers) },
             ..Default::default()
         };
@@ -928,6 +947,7 @@ impl Engine {
             return;
         };
         handle.set_live_limit(Self::live_limit(&self.settings.read()));
+        handle.set_split_pieces(SPLIT_PIECES);
         // Пока ждали метаданные, торрент закрыли — убрать из движка
         if !self.current(&hash, gen) {
             let _ = session.delete(TorrentIdOrHash::Id(handle.id()), false).await;
@@ -1498,7 +1518,9 @@ impl Engine {
     ) -> anyhow::Result<Arc<Reader>> {
         let fidx = f.fidx.ok_or_else(|| anyhow::anyhow!("file is not open"))?;
         let handle = self.with(hash, |e| e.handle.clone()).flatten().ok_or_else(|| anyhow::anyhow!("torrent is closed"))?;
-        let mut stream = handle.clone().stream_with_options(fidx, FileStreamOptions { lookahead_bytes: 1, background: false }).await?;
+        let responsive = self.settings.read().responsive_mode;
+        let opts = FileStreamOptions { lookahead_bytes: 1, background: false, responsive };
+        let mut stream = handle.clone().stream_with_options(fidx, opts).await?;
         stream.seek(SeekFrom::Start(position.max(0) as u64)).await?;
         let now = self.now();
         let r = Arc::new(Reader {
@@ -1512,6 +1534,7 @@ impl Engine {
             closed: AtomicBool::new(false),
             cancel: CancellationToken::new(),
             opened_ms: now,
+            read_ms: AtomicI64::new(now),
             waited: AtomicBool::new(false),
             got_byte: AtomicBool::new(false),
             linger_until: AtomicI64::new(0),
@@ -1545,6 +1568,11 @@ impl Engine {
         e.readers.push(r.clone());
         e.last_active_ms = now;
         Self::update_protect(e, &s);
+        drop(g);
+        // Перемотка: что качалось для прежнего места — отменить, пиры сразу берутся за новое
+        if !preload {
+            handle.release_unwanted();
+        }
         Ok(r)
     }
 
@@ -1586,12 +1614,31 @@ impl Engine {
         }
     }
 
-    fn ahead_pieces(s: &Settings, pl: u32) -> i64 {
-        (s.cache_size * s.reader_read_ahead / 100 / pl as i64).max(2)
+    /// Окна — в байтах: читатель берёт блоки, не дожидаясь проверки куска
+    /// (ResponsiveMode), и держать куски целиком незачем. Иначе — целыми кусками:
+    /// выключено в настройках или в раздаче попался битый кусок
+    fn by_bytes(e: &Entry, s: &Settings) -> bool {
+        s.responsive_mode && e.handle.as_ref().is_none_or(|h| h.reads_unchecked())
     }
 
-    fn behind_pieces(s: &Settings, pl: u32) -> i64 {
-        (s.cache_size * (100 - s.reader_read_ahead) / 100 / pl as i64).max(1)
+    /// Окно кэша в байтах: сколько вперёд и сколько позади
+    fn window_size(s: &Settings, pl: u32, by_bytes: bool) -> (i64, i64) {
+        let ahead = s.cache_size * s.reader_read_ahead / 100;
+        let behind = s.cache_size - ahead;
+        if by_bytes {
+            return (ahead.max(MIN_AHEAD), behind);
+        }
+        let pl = pl as i64;
+        ((ahead / pl).max(2) * pl, (behind / pl).max(1) * pl)
+    }
+
+    /// Сколько качать тому, кто окно не делит
+    fn small_window(pl: u32, by_bytes: bool) -> i64 {
+        if by_bytes {
+            MIN_AHEAD
+        } else {
+            pl as i64 + 1
+        }
     }
 
     fn piece_of(r: &Reader, pl: u32) -> i64 {
@@ -1599,39 +1646,39 @@ impl Engine {
         (r.file.offset as i64 + pos) / pl as i64
     }
 
-    fn file_end_piece(f: &FileStat, pl: u32) -> i64 {
-        ((f.offset as i64 + f.length - 1).max(f.offset as i64)) / pl as i64
+    // Окно читателя длиной want — не дальше конца файла и предела
+    fn window_len(r: &Reader, want: i64) -> i64 {
+        let end = if r.limit > 0 { r.limit.min(r.file.length) } else { r.file.length };
+        want.min(end - r.position()).max(1)
     }
 
-    // Последний кусок окна: не дальше конца файла и предела читателя
+    // Последний кусок окна этой длины
     fn window_end(r: &Reader, pl: u32, want: i64) -> i64 {
-        let mut end = Self::file_end_piece(&r.file, pl).min(want);
-        if r.limit > 0 {
-            end = end.min((r.file.offset as i64 + r.limit.min(r.file.length) - 1) / pl as i64);
-        }
-        end
+        let last = r.file.offset as i64 + r.position() + Self::window_len(r, want) - 1;
+        (last / pl as i64).max(Self::piece_of(r, pl))
     }
 
-    // Начало и конец файла — max(кусок, 8 МБ): заголовок, индекс MKV, moov MP4
-    fn file_ends(f: &FileStat, pl: u32) -> HashSet<u32> {
-        let mut set = HashSet::new();
-        let pin = (pl as i64).max(8 << 20);
+    // Байты торрента; целыми кусками, если читать можно только проверенное
+    fn byte_range(from: i64, to: i64, pl: u32, by_bytes: bool) -> Bytes {
+        let (from, to, pl) = (from.max(0) as u64, to.max(0) as u64, pl as u64);
+        if by_bytes {
+            from..to
+        } else {
+            from / pl * pl..to.div_ceil(pl) * pl
+        }
+    }
+
+    // Начало и конец файла по 8 МБ (или куску): заголовок, индекс MKV, moov MP4
+    fn file_ends(f: &FileStat, pl: u32, by_bytes: bool) -> Vec<Bytes> {
+        if f.length <= 0 {
+            return Vec::new();
+        }
+        let pin = if by_bytes { EDGE_BYTES } else { EDGE_BYTES.max(pl as i64) };
         let (off, len) = (f.offset as i64, f.length);
-        if len <= 0 {
-            return set;
-        }
-        let pl = pl as i64;
-        let first = off / pl;
-        let last = (off + len - 1) / pl;
-        let head_end = (off + len.min(pin) - 1) / pl;
-        let tail_start = (off + (len - pin).max(0)) / pl;
-        for p in first..=head_end {
-            set.insert(p as u32);
-        }
-        for p in tail_start.max(head_end + 1)..=last {
-            set.insert(p as u32);
-        }
-        set
+        vec![
+            Self::byte_range(off, off + len.min(pin), pl, by_bytes),
+            Self::byte_range(off + (len - pin).max(0), off + len, pl, by_bytes),
+        ]
     }
 
     /// Главный читатель: последний открытый, но не предзагрузка, пока есть другие;
@@ -1670,10 +1717,19 @@ impl Engine {
 
     /// Перемотка: у того же клиента открыт более новый запрос к этому же файлу.
     /// Плеер часто открывает новый Range, ещё не закрыв старый, — без этого
-    /// старый забирал половину окна у места, куда перемотали
+    /// старый забирал половину окна у места, куда перемотали. Но если старый и
+    /// через STILL_READING_MS после нового всё читает — это второй зритель с того
+    /// же адреса (за одним роутером или прокси), и окно ему нужно
     fn superseded(watching: &[Arc<Reader>], r: &Arc<Reader>) -> bool {
+        let read = r.read_ms.load(Ordering::Relaxed);
         !r.client.is_empty()
-            && watching.iter().any(|x| x.seq > r.seq && x.client == r.client && x.hash == r.hash && x.file.id == r.file.id)
+            && watching.iter().any(|x| {
+                x.seq > r.seq
+                    && x.client == r.client
+                    && x.hash == r.hash
+                    && x.file.id == r.file.id
+                    && read < x.opened_ms + STILL_READING_MS
+            })
     }
 
     // Окна читателей: что не вытеснять и что качать. Под st
@@ -1694,41 +1750,29 @@ impl Engine {
         let sharers = Self::sharers_of(&live, &primary);
         let watching: Vec<Arc<Reader>> = live.iter().filter(|x| !ghost(x) && !x.preload).cloned().collect();
         let n = sharers.len() as i64;
-        let ahead = (Self::ahead_pieces(s, pl) / n).max(1);
-        let behind = Self::behind_pieces(s, pl) / n;
+        let by_bytes = Self::by_bytes(e, s);
+        let (ahead, behind) = Self::window_size(s, pl, by_bytes);
+        let (ahead, behind) = ((ahead / n).max(MIN_AHEAD), behind / n);
+        let small = Self::small_window(pl, by_bytes);
         let mut hard = Vec::new();
         let mut soft = Vec::new();
         for r in &live {
-            let p = Self::piece_of(r, pl);
-            let pos = r.position();
-            let left = (r.file.length - pos).max(1);
-            let lookahead;
+            let at = r.file.offset as i64 + r.position();
             let shares = sharers.iter().any(|x| Arc::ptr_eq(x, r));
+            let lookahead = Self::window_len(r, if shares { ahead } else { small });
+            // Запас в шаг окна: позиция уходит вперёд, пока окно не сдвинуто
             if shares {
-                hard.push((p - behind, Self::window_end(r, pl, p + ahead)));
-                let mut want = ahead * pl as i64;
-                if r.limit > 0 {
-                    want = want.min((r.limit - pos).max(1));
-                }
-                lookahead = want.min(left);
+                hard.push(Self::byte_range(at - behind, at + lookahead + WINDOW_STEP, pl, by_bytes));
             } else {
-                hard.push((p, p));
-                let next = Self::window_end(r, pl, p + 1);
-                if next > p {
-                    soft.push((p + 1, next));
-                }
-                // Качаются у него только кусок под позицией и следующий
-                let mut want = pl as i64 + 1;
-                if r.limit > 0 {
-                    want = want.min((r.limit - pos).max(1));
-                }
-                lookahead = want.min(left);
+                // Качается у него только место под позицией и следующее
+                hard.push(Self::byte_range(at, at + WINDOW_STEP, pl, by_bytes));
+                soft.push(Self::byte_range(at, at + lookahead, pl, by_bytes));
             }
             // Призрак при живых читателях и старый запрос перемотавшего клиента:
-            // только кусок под позицией. Новый читатель (и после перемотки) —
-            // сразу всё окно: голову (два куска под позицией) форк rqbit и так
-            // делит между пирами, а «один кусок до первого байта» (2.0.3–2.0.4)
-            // задерживал остальной буфер — 8 МБ за 1,8 с против 0,9 с у 2.0.2
+            // только место под позицией. Новый читатель (и после перемотки) —
+            // сразу всё окно: его форк rqbit делит между пирами, а «один кусок до
+            // первого байта» (2.0.3–2.0.4) задерживал остальной буфер — 8 МБ за
+            // 1,8 с против 0,9 с у 2.0.2
             let idle = (ghost(r) && !shares) || Self::superseded(&watching, r);
             let lookahead = if idle { 1 } else { lookahead };
             if let Some(st) = r.stream.lock().as_ref() {
@@ -1737,16 +1781,16 @@ impl Engine {
         }
         cache.set_protect(hard, soft);
         if let Some(fidx) = primary.file.fidx {
-            if e.pinned_file != Some(fidx) {
-                e.pinned_file = Some(fidx);
-                cache.set_pinned(Self::file_ends(&primary.file, pl));
+            if e.pinned_file != Some((fidx, by_bytes)) {
+                e.pinned_file = Some((fidx, by_bytes));
+                cache.set_pinned(Self::file_ends(&primary.file, pl, by_bytes));
             }
         }
         let pp = Self::piece_of(&primary, pl);
-        let ahead = if sharers.iter().any(|x| Arc::ptr_eq(x, &primary)) { ahead } else { 2 };
+        let ahead = if sharers.iter().any(|x| Arc::ptr_eq(x, &primary)) { ahead } else { small };
         e.window = Some(Window {
             primary: pp,
-            primary_end: pp.max(Self::window_end(&primary, pl, pp + ahead - 1)),
+            primary_end: Self::window_end(&primary, pl, ahead),
             secondary: {
                 let mut v: Vec<i64> =
                     live.iter().filter(|r| !Arc::ptr_eq(r, &primary)).map(|r| Self::piece_of(r, pl)).filter(|x| *x != pp).collect();
@@ -1792,10 +1836,11 @@ impl Engine {
         if n == 0 {
             return Ok(0);
         }
+        r.read_ms.store(self.now(), Ordering::Relaxed);
         let old = r.pos.fetch_add(n as i64, Ordering::Relaxed);
         let new = old + n as i64;
-        let pl = self.with(&r.hash, |e| e.pl).unwrap_or(0);
-        if pl > 0 && (r.file.offset as i64 + old) / pl as i64 != (r.file.offset as i64 + new) / pl as i64 {
+        let step = WINDOW_STEP.min(self.with(&r.hash, |e| e.pl).unwrap_or(0) as i64);
+        if step > 0 && (r.file.offset as i64 + old) / step != (r.file.offset as i64 + new) / step {
             let s = self.settings();
             if let Some(e) = self.st.lock().get_mut(&r.hash) {
                 Self::update_protect(e, &s);
@@ -1850,18 +1895,20 @@ impl Engine {
     // От места первого запроса скачано подряд BUFFER_BYTES — старт готов. Не чаще раза в 200 мс
     fn check_buffer(&self, hash: &str) {
         let now = self.now();
-        let (cache, from, need) = {
+        let s = self.settings();
+        let (cache, from, need, by_bytes) = {
             let mut g = self.st.lock();
             let Some(e) = g.get_mut(hash) else { return };
+            let by_bytes = Self::by_bytes(e, &s);
             let d = &mut e.diag;
             if d.buffer_ms >= 0 || d.buffer_from < 0 || now < d.next_buffer_check_ms {
                 return;
             }
             d.next_buffer_check_ms = now + 200;
             let Some(c) = e.cache.clone() else { return };
-            (c, d.buffer_from, d.buffer_need)
+            (c, d.buffer_from, d.buffer_need, by_bytes)
         };
-        if need > 0 && (cache.verified_run(from as u64, need as u64) as i64) < need {
+        if need > 0 && (cache.ready_run(from as u64, need as u64, by_bytes) as i64) < need {
             return;
         }
         let (line, buffer_ms, first_read) = {
@@ -1926,7 +1973,8 @@ impl Engine {
             }
             return true;
         }
-        let pl = self.with(hash, |e| e.pl).unwrap_or(0) as i64;
+        // Меньше целого куска греть незачем, только если читать можно лишь проверенное
+        let pl = self.with(hash, |e| if Self::by_bytes(e, &s) { 0 } else { e.pl }).unwrap_or(0) as i64;
         // Куски [начало, конец) в порядке открытия: главным станет последний
         let segs = Self::preload_segments(f.length, size, pl, from);
         let total: i64 = segs.iter().map(|x| x.1 - x.0).sum();
@@ -2015,7 +2063,7 @@ impl Engine {
     /// from > 0: конец, заголовок (столько же от начала) и окно на остаток —
     /// четверть до места, три четверти после: место по таймкоду примерное
     fn preload_segments(len: i64, size: i64, pl: i64, from: i64) -> Vec<(i64, i64)> {
-        let edge = pl.max(8 << 20);
+        let edge = pl.max(EDGE_BYTES);
         if len <= 0 {
             return Vec::new();
         }
@@ -2196,7 +2244,8 @@ impl Engine {
         let g = self.st.lock();
         let Some(e) = g.get(hash) else { return false };
         let pl = e.pl;
-        let (ahead, behind) = if pl > 0 { (Self::ahead_pieces(&s, pl), Self::behind_pieces(&s, pl)) } else { (0, 0) };
+        let by_bytes = Self::by_bytes(e, &s);
+        let (ahead, behind) = if pl > 0 { Self::window_size(&s, pl, by_bytes) } else { (0, 0) };
         struct View {
             piece: i64,
             end: i64,
@@ -2218,8 +2267,12 @@ impl Engine {
             let n = sharers.len().max(1) as i64;
             for r in &live {
                 let p = Self::piece_of(r, pl);
-                // Доля окна: у делящих — поровну, у прочих — кусок под позицией и следующий
-                let mine = if sharers.iter().any(|x| Arc::ptr_eq(x, r)) { (ahead / n).max(1) } else { 2 };
+                // Доля окна: у делящих — поровну, у прочих — место под позицией и следующее
+                let mine = if sharers.iter().any(|x| Arc::ptr_eq(x, r)) {
+                    (ahead / n).max(MIN_AHEAD)
+                } else {
+                    Self::small_window(pl, by_bytes)
+                };
                 readers.push(View {
                     ahead: mine,
                     kind: if r.linger_until.load(Ordering::Relaxed) != 0 {
@@ -2230,7 +2283,7 @@ impl Engine {
                         "watch"
                     },
                     piece: p,
-                    end: p.max(Self::window_end(r, pl, p + mine - 1)),
+                    end: Self::window_end(r, pl, mine),
                     file_id: r.file.id,
                     path: r.file.path.clone(),
                     pos: r.position(),
@@ -2249,8 +2302,8 @@ impl Engine {
             .pi("Filled", cache.as_ref().map(|c| c.filled() as i64).unwrap_or(0))
             .pi("PiecesLength", pl as i64)
             .pi("PiecesCount", cache.as_ref().map(|c| c.piece_count as i64).unwrap_or(0))
-            .pi("ReadAheadPieces", ahead)
-            .pi("BehindPieces", behind)
+            .pi("ReadAheadPieces", if pl > 0 { (ahead + pl as i64 - 1) / pl as i64 } else { 0 })
+            .pi("BehindPieces", if pl > 0 { (behind + pl as i64 - 1) / pl as i64 } else { 0 })
             .pi("Pinned", cache.as_ref().map(|c| c.pinned_bytes() as i64).unwrap_or(0))
             .key("Torrent");
         Self::write_entry(w, e, None, None);
@@ -2280,8 +2333,8 @@ impl Engine {
         w.end_obj().key("Readers").arr();
         for r in &readers {
             let left = (r.length - r.pos).max(0);
-            let window = (r.ahead * pl as i64).min(left);
-            let run = cache.as_ref().map(|c| c.verified_run((r.offset + r.pos) as u64, window as u64) as i64).unwrap_or(0);
+            let window = r.ahead.min(left);
+            let run = cache.as_ref().map(|c| c.ready_run((r.offset + r.pos) as u64, window as u64, by_bytes) as i64).unwrap_or(0);
             let in_window = pieces.iter().filter(|p| p.verified && p.id as i64 >= r.piece && p.id as i64 <= r.end).count() as i64;
             w.obj()
                 .pi("Start", r.piece)

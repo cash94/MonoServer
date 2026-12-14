@@ -1,9 +1,12 @@
-// Кэш кусков в памяти — как PieceStore (MemoryStorage.cs) у C#-версии:
-// «Размер кэша» на торрент, куски окна главного читателя и под позициями
-// читателей не вытесняются (hard), окна прочих — в последнюю очередь (soft),
-// начало и конец смотрящегося файла держатся отдельно от лимита (pinned).
-// Вытесняет движок (Engine::evict): rqbit снимает кусок (drop_pieces), мы
-// отдаём его память. Куски принадлежат фабрике — по info hash торрента
+// Кэш в памяти — как PieceStore (MemoryStorage.cs) у C#-версии: «Размер кэша» на
+// торрент, окно главного читателя и байты под позициями читателей не вытесняются
+// (hard), окна прочих — в последнюю очередь (soft), начало и конец смотрящегося файла
+// держатся отдельно от лимита (pinned).
+// Память занимают блоки по 256 КБ, а не целые куски: кусок бывает и 16, и 32 МБ, и
+// прочитанное его начало уходит, пока остальное ещё качается, а от последнего куска
+// окна в памяти только то, что в окно попало. Расход от размера куска не зависит.
+// Вытесняет движок (Engine::evict): rqbit забывает блоки (forget_chunks), мы отдаём их
+// память. Кэши принадлежат фабрике — по info hash торрента
 use librqbit::dht::Id20;
 use librqbit::storage::{BoxStorageFactory, StorageFactory, StorageFactoryExt, TorrentStorage};
 use librqbit::{FileInfos, ManagedTorrent, ManagedTorrentShared, TorrentMetadata};
@@ -18,45 +21,81 @@ pub const PROTECT_NONE: u8 = 0;
 pub const PROTECT_SOFT: u8 = 1;
 pub const PROTECT_HARD: u8 = 2;
 
-// Недокачанный кусок вне окон, который так долго не трогали, тоже можно выкинуть
-const STALE_UNVERIFIED_MS: u64 = 30000;
+/// Чем кэш берёт и отдаёт память: доля, которую форк rqbit поручает одному пиру
+const BLOCK: u32 = 256 * 1024;
+const CHUNK: u32 = 16 * 1024;
+const BLOCK_CHUNKS: u32 = BLOCK / CHUNK;
+/// Сколько свободных блоков держать наготове
+const POOL_MAX: u64 = 4 << 20;
+/// Вытесняем сразу с запасом — не по блоку на каждый пришедший
+const EVICT_SLACK: u64 = 1 << 20;
+
+/// Байты торрента [начало, конец)
+pub type Bytes = std::ops::Range<u64>;
 
 fn clock() -> u64 {
     static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-struct Slot {
+struct Block {
     data: Box<[u8]>,
-    verified: bool,
+    /// Какие 16 КБ пришли
+    got: u16,
     touched: u64,
-    written: u32,
+}
+
+impl Block {
+    fn size(&self) -> u64 {
+        self.data.len() as u64
+    }
+    fn chunks(&self) -> u32 {
+        (self.data.len() as u32).div_ceil(CHUNK)
+    }
+    fn written(&self) -> u64 {
+        if self.full() {
+            self.size()
+        } else {
+            (self.got.count_ones() as u64 * CHUNK as u64).min(self.size())
+        }
+    }
+    fn full(&self) -> bool {
+        self.got.count_ones() >= self.chunks()
+    }
+}
+
+#[derive(Default)]
+struct Slot {
+    blocks: Vec<Option<Block>>,
+    /// Хэш сошёлся, и с тех пор ничего не вытеснено
+    verified: bool,
 }
 
 #[derive(Default)]
 struct State {
     slots: HashMap<u32, Slot>,
-    pinned: HashSet<u32>,
-    // Пары [начало, конец] в кусках (концы включительно, начало может быть < 0)
-    hard: Vec<(i64, i64)>,
-    soft: Vec<(i64, i64)>,
+    pinned: Vec<Bytes>,
+    hard: Vec<Bytes>,
+    soft: Vec<Bytes>,
     capacity: u64,
+    /// Сколько держат все блоки, с закреплёнными
+    used: u64,
     closed: bool,
 }
 
+fn overlaps(list: &[Bytes], r: &Bytes) -> bool {
+    list.iter().any(|x| x.start < r.end && r.start < x.end)
+}
+
 impl State {
-    fn protection(&self, p: u32) -> u8 {
-        let p = p as i64;
-        if self.hard.iter().any(|r| p >= r.0 && p <= r.1) {
-            return PROTECT_HARD;
+    fn protection(&self, r: &Bytes) -> u8 {
+        if overlaps(&self.hard, r) {
+            PROTECT_HARD
+        } else if overlaps(&self.soft, r) {
+            PROTECT_SOFT
+        } else {
+            PROTECT_NONE
         }
-        if self.soft.iter().any(|r| p >= r.0 && p <= r.1) {
-            return PROTECT_SOFT;
-        }
-        PROTECT_NONE
-    }
-    fn unpinned(&self) -> u64 {
-        self.slots.keys().filter(|k| !self.pinned.contains(k)).count() as u64
     }
 }
 
@@ -76,37 +115,25 @@ pub struct PieceCache {
     pool: Arc<Mutex<Pool>>,
 }
 
-/// Свободные буферы кусков, по длине: вытесненный кусок отдаёт память следующему,
-/// а не munmap + mmap + обнуление страниц на каждый кусок (как пул TorrCrab).
-/// Не больше 1/8 «Размера кэша»; закрытие торрента опустошает пул — память ОС
+/// Свободные блоки: вытесненный отдаёт память следующему, а не munmap + mmap +
+/// обнуление страниц каждый раз (как пул TorrCrab). Закрытие торрента опустошает пул
 #[derive(Default)]
 struct Pool {
-    bytes: u64,
-    by_len: HashMap<usize, Vec<Box<[u8]>>>,
+    blocks: Vec<Box<[u8]>>,
 }
 
 impl Pool {
-    // Не обнуляем: недокачанный кусок не читают (хэш — после записи всех блоков)
+    // Не обнуляем: читается только то, что пришло
     fn take(pool: &Mutex<Pool>, len: usize) -> Box<[u8]> {
-        let reused = {
-            let mut g = pool.lock();
-            let b = g.by_len.get_mut(&len).and_then(Vec::pop);
-            if b.is_some() {
-                g.bytes -= len as u64;
-            }
-            b
-        };
+        let reused = if len == BLOCK as usize { pool.lock().blocks.pop() } else { None };
         reused.unwrap_or_else(|| vec![0u8; len].into_boxed_slice())
     }
 
-    fn give(pool: &Mutex<Pool>, b: Box<[u8]>, cap: u64) {
-        let len = b.len() as u64;
+    fn give(pool: &Mutex<Pool>, b: Box<[u8]>) {
         let mut g = pool.lock();
-        if g.bytes + len > cap / 8 {
-            return;
+        if b.len() == BLOCK as usize && (g.blocks.len() as u64 + 1) * BLOCK as u64 <= POOL_MAX {
+            g.blocks.push(b);
         }
-        g.bytes += len;
-        g.by_len.entry(b.len()).or_default().push(b);
     }
 }
 
@@ -127,63 +154,79 @@ impl PieceCache {
         self.st.lock().capacity
     }
 
-    pub fn set_protect(&self, hard: Vec<(i64, i64)>, soft: Vec<(i64, i64)>) {
+    pub fn set_protect(&self, hard: Vec<Bytes>, soft: Vec<Bytes>) {
         let mut g = self.st.lock();
         g.hard = hard;
         g.soft = soft;
     }
 
-    /// Какие куски держать отдельно от лимита (прежние становятся обычными)
-    pub fn set_pinned(&self, pieces: HashSet<u32>) {
-        self.st.lock().pinned = pieces;
+    /// Что держать отдельно от лимита (прежнее становится обычным)
+    pub fn set_pinned(&self, ranges: Vec<Bytes>) {
+        self.st.lock().pinned = ranges;
         self.wake.notify_one();
     }
 
-    /// Сколько скачано байт в незакреплённых кусках (cache.Filled у TorrServer)
+    fn block_range(&self, p: u32, b: usize, len: u64) -> Bytes {
+        let start = p as u64 * self.piece_len as u64 + b as u64 * BLOCK as u64;
+        start..start + len
+    }
+
+    // Все блоки: кусок, номер в нём, закреплён ли, сам блок
+    fn blocks<'a>(&'a self, g: &'a State) -> impl Iterator<Item = (u32, usize, bool, &'a Block)> + 'a {
+        g.slots.iter().flat_map(move |(p, s)| {
+            s.blocks.iter().enumerate().filter_map(move |(i, b)| {
+                let b = b.as_ref()?;
+                Some((*p, i, overlaps(&g.pinned, &self.block_range(*p, i, b.size())), b))
+            })
+        })
+    }
+
+    /// Сколько скачано байт в незакреплённых блоках (cache.Filled у TorrServer)
     pub fn downloaded(&self) -> u64 {
         let g = self.st.lock();
-        g.slots
-            .iter()
-            .filter(|(k, _)| !g.pinned.contains(k))
-            .map(|(k, s)| if s.verified { self.piece_size(*k) as u64 } else { s.written as u64 })
-            .sum()
+        self.blocks(&g).filter(|b| !b.2).map(|b| b.3.written()).sum()
     }
 
-    /// Сколько байт держат незакреплённые куски
+    /// Сколько байт держат незакреплённые блоки
     pub fn filled(&self) -> u64 {
-        self.st.lock().unpinned() * self.piece_len as u64
+        self.unpinned(&self.st.lock())
     }
 
-    /// Сколько скачано в закреплённых кусках
+    fn unpinned(&self, g: &State) -> u64 {
+        self.blocks(g).filter(|b| !b.2).map(|b| b.3.size()).sum()
+    }
+
+    /// Сколько скачано в закреплённых блоках
     pub fn pinned_bytes(&self) -> u64 {
         let g = self.st.lock();
-        g.slots
-            .iter()
-            .filter(|(k, _)| g.pinned.contains(k))
-            .map(|(k, s)| if s.verified { self.piece_size(*k) as u64 } else { s.written as u64 })
-            .sum()
+        self.blocks(&g).filter(|b| b.2).map(|b| b.3.written()).sum()
     }
 
     pub fn is_verified(&self, p: u32) -> bool {
         self.st.lock().slots.get(&p).is_some_and(|s| s.verified)
     }
 
-    /// Сколько байт подряд проверено с абсолютного смещения (не больше limit)
-    pub fn verified_run(&self, offset: u64, limit: u64) -> u64 {
+    /// Сколько байт подряд готово к чтению с абсолютного смещения (не больше limit).
+    /// unchecked — читатель берёт блоки, не дожидаясь проверки куска
+    pub fn ready_run(&self, offset: u64, limit: u64, unchecked: bool) -> u64 {
         let g = self.st.lock();
         let pl = self.piece_len as u64;
-        let mut run = 0u64;
         let mut at = offset;
-        while run < limit && at < self.total {
+        while at - offset < limit && at < self.total {
             let p = (at / pl) as u32;
-            if !g.slots.get(&p).is_some_and(|s| s.verified) {
-                break;
+            let Some(s) = g.slots.get(&p) else { break };
+            let piece_end = p as u64 * pl + self.piece_size(p) as u64;
+            if s.verified {
+                at = piece_end;
+                continue;
             }
-            let end = (p as u64 + 1) * pl;
-            run += end.min(self.total) - at;
-            at = end;
+            let b = ((at % pl) / BLOCK as u64) as usize;
+            match s.blocks.get(b) {
+                Some(Some(block)) if unchecked && block.full() => at = self.block_range(p, b, block.size()).end,
+                _ => break,
+            }
         }
-        run.min(limit)
+        (at - offset).min(limit)
     }
 
     pub fn snapshot(&self) -> Vec<PieceInfo> {
@@ -191,72 +234,107 @@ impl PieceCache {
         let mut v: Vec<PieceInfo> = g
             .slots
             .iter()
-            .map(|(k, s)| {
-                let len = self.piece_size(*k);
-                PieceInfo { id: *k, verified: s.verified, length: len, size: if s.verified { len } else { s.written } }
+            .map(|(k, s)| PieceInfo {
+                id: *k,
+                verified: s.verified,
+                length: self.piece_size(*k),
+                size: s.blocks.iter().flatten().map(|b| b.written()).sum::<u64>() as u32,
             })
             .collect();
         v.sort_by_key(|p| p.id);
         v
     }
 
-    fn over(&self) -> bool {
-        let g = self.st.lock();
-        g.unpinned() * self.piece_len as u64 > g.capacity
-    }
-
-    /// Вытеснить сверх «Размера кэша»: сначала никому не нужные (проверенные,
-    /// самые давние), затем окна второстепенных читателей. rqbit снимает кусок
-    /// (не отдаёт тот, что качается или нужен потоку) — его память отдаём мы.
-    /// Сколько вытеснено
-    pub fn evict(&self, torrent: &Arc<ManagedTorrent>) -> usize {
-        if !self.over() {
+    fn excess(&self, g: &State) -> u64 {
+        // Закреплённое считать незачем, пока всё вместе в пределах
+        if g.closed || g.used <= g.capacity {
             return 0;
         }
-        let (excess, candidates) = {
+        self.unpinned(g).saturating_sub(g.capacity)
+    }
+
+    /// Вытеснить сверх «Размера кэша»: сначала никому не нужное, самое давнее, затем
+    /// окна второстепенных читателей. rqbit забывает блоки (не те, что нужны потоку, и не
+    /// в куске, который пишется или проверяется) — их память отдаём мы.
+    /// Сколько байт вытеснено
+    pub fn evict(&self, torrent: &Arc<ManagedTorrent>) -> u64 {
+        // Куски, от которых можно взять часть, и те, что отдаются только целиком
+        let (parts, whole) = {
             let g = self.st.lock();
-            if g.closed {
+            let excess = self.excess(&g);
+            if excess == 0 {
                 return 0;
             }
-            let pl = self.piece_len as u64;
-            let excess = (g.unpinned() * pl).saturating_sub(g.capacity).div_ceil(pl) as usize;
-            let now = clock();
-            let mut c: Vec<(u8, bool, u64, u32)> = g
-                .slots
-                .iter()
-                .filter(|(k, s)| !g.pinned.contains(k) && (s.verified || now - s.touched >= STALE_UNVERIFIED_MS))
-                .filter_map(|(k, s)| {
-                    let prot = g.protection(*k);
-                    if prot == PROTECT_HARD {
-                        None
-                    } else {
-                        Some((prot, !s.verified, s.touched, *k))
-                    }
-                })
-                .collect();
-            // Без защиты раньше мягкой, проверенные раньше недокачанных, давние раньше свежих
-            c.sort();
-            (excess, c)
-        };
-        let mut done = 0;
-        for (_, _, _, p) in candidates {
-            if done >= excess {
-                break;
-            }
-            let Ok(dropped) = torrent.drop_pieces(p..p + 1) else { break };
-            if dropped.pieces().contains(&p) {
-                let (slot, cap) = {
-                    let mut g = self.st.lock();
-                    (g.slots.remove(&p), g.capacity)
-                };
-                if let Some(slot) = slot {
-                    done += 1;
-                    Pool::give(&self.pool, slot.data, cap);
+            let mut c: Vec<(u8, u64, u32, u32, u64)> = Vec::new();
+            let mut held: HashSet<u32> = HashSet::new();
+            for (p, i, pinned, b) in self.blocks(&g) {
+                let prot = g.protection(&self.block_range(p, i, b.size()));
+                if pinned || prot == PROTECT_HARD {
+                    held.insert(p);
+                } else {
+                    c.push((prot, b.touched, p, i as u32, b.size()));
                 }
             }
-            drop(dropped);
+            c.sort_unstable();
+            let mut sum = 0;
+            let mut take: Vec<(u32, u32)> = Vec::new();
+            for (_, _, p, i, size) in c {
+                if sum >= excess + EVICT_SLACK {
+                    break;
+                }
+                sum += size;
+                take.push((p, i));
+            }
+            take.sort_unstable();
+            let mut parts: Vec<(u32, std::ops::Range<u32>)> = Vec::new();
+            for (p, i) in take {
+                let chunks = i * BLOCK_CHUNKS..((i + 1) * BLOCK_CHUNKS).min(self.piece_size(p).div_ceil(CHUNK));
+                match parts.last_mut() {
+                    Some((last, r)) if *last == p && r.end == chunks.start => r.end = chunks.end,
+                    _ => parts.push((p, chunks)),
+                }
+            }
+            let mut whole: Vec<u32> = parts.iter().map(|x| x.0).filter(|p| !held.contains(p)).collect();
+            whole.dedup();
+            (parts, whole)
+        };
+        let mut freed = 0;
+        let mut gone: HashSet<u32> = HashSet::new();
+        torrent.forget_chunks(&parts, |n| {
+            let (p, chunks) = &parts[n];
+            gone.insert(*p);
+            freed += self.release(*p, chunks);
+        });
+        // Часть куска не отдали: его читают только проверенным. Целиком — можно,
+        // если он уже никому не нужен
+        let whole: Vec<(u32, std::ops::Range<u32>)> = whole
+            .into_iter()
+            .filter(|p| !gone.contains(p))
+            .map(|p| (p, 0..self.piece_size(p).div_ceil(CHUNK)))
+            .collect();
+        if !whole.is_empty() {
+            torrent.forget_chunks(&whole, |n| freed += self.release(whole[n].0, &whole[n].1));
         }
-        done
+        freed
+    }
+
+    // Под блокировкой торрента в rqbit: ни записи, ни чтения этих блоков сейчас нет
+    fn release(&self, p: u32, chunks: &std::ops::Range<u32>) -> u64 {
+        let mut g = self.st.lock();
+        let Some(s) = g.slots.get_mut(&p) else { return 0 };
+        let mut freed = 0;
+        for i in chunks.start / BLOCK_CHUNKS..chunks.end.div_ceil(BLOCK_CHUNKS) {
+            if let Some(b) = s.blocks.get_mut(i as usize).and_then(Option::take) {
+                freed += b.size();
+                Pool::give(&self.pool, b.data);
+            }
+        }
+        s.verified = false;
+        if s.blocks.iter().all(Option::is_none) {
+            g.slots.remove(&p);
+        }
+        g.used -= freed;
+        freed
     }
 
     /// Торрент закрыт: память — сразу
@@ -264,7 +342,8 @@ impl PieceCache {
         let mut g = self.st.lock();
         g.closed = true;
         g.slots = HashMap::new();
-        g.pinned = HashSet::new();
+        g.pinned = Vec::new();
+        g.used = 0;
     }
 
     fn touch_read(&self, abs: u64, buf: &mut [u8]) -> anyhow::Result<()> {
@@ -275,12 +354,18 @@ impl PieceCache {
         let mut done = 0usize;
         while done < buf.len() {
             let p = (at / pl) as u32;
-            let inp = (at - p as u64 * pl) as usize;
-            let s = g.slots.get_mut(&p).ok_or_else(|| anyhow::anyhow!("piece {} is not in memory", p))?;
-            let n = (buf.len() - done).min(s.data.len().saturating_sub(inp));
+            let inp = (at % pl) as u32;
+            let b = g
+                .slots
+                .get_mut(&p)
+                .and_then(|s| s.blocks.get_mut((inp / BLOCK) as usize))
+                .and_then(Option::as_mut)
+                .ok_or_else(|| anyhow::anyhow!("piece {} at {} is not in memory", p, inp))?;
+            let inb = (inp % BLOCK) as usize;
+            let n = (buf.len() - done).min(b.data.len().saturating_sub(inb));
             anyhow::ensure!(n > 0, "read past piece {}", p);
-            buf[done..done + n].copy_from_slice(&s.data[inp..inp + n]);
-            s.touched = now;
+            buf[done..done + n].copy_from_slice(&b.data[inb..inb + n]);
+            b.touched = now;
             done += n;
             at += n as u64;
         }
@@ -290,32 +375,52 @@ impl PieceCache {
     fn write(&self, abs: u64, buf: &[u8]) -> anyhow::Result<()> {
         let pl = self.piece_len as u64;
         let now = clock();
-        let mut grew = false;
+        let mut over = false;
         {
-            let mut g = self.st.lock();
+            let mut guard = self.st.lock();
+            let g = &mut *guard;
             if g.closed {
                 return Ok(());
             }
             let mut at = abs;
             let mut done = 0usize;
+            let mut grew = false;
             while done < buf.len() {
                 let p = (at / pl) as u32;
                 anyhow::ensure!(p < self.piece_count, "write past the end");
-                let inp = (at - p as u64 * pl) as usize;
-                let size = self.piece_size(p) as usize;
-                let s = g.slots.entry(p).or_insert_with(|| {
+                let inp = (at % pl) as u32;
+                let size = self.piece_size(p);
+                anyhow::ensure!(inp < size, "write past piece {}", p);
+                let s = g.slots.entry(p).or_default();
+                if s.blocks.is_empty() {
+                    s.blocks.resize_with(size.div_ceil(BLOCK) as usize, || None);
+                }
+                let i = inp / BLOCK;
+                let b = s.blocks[i as usize].get_or_insert_with(|| {
                     grew = true;
-                    Slot { data: Pool::take(&self.pool, size), verified: false, touched: now, written: 0 }
+                    let len = BLOCK.min(size - i * BLOCK) as usize;
+                    g.used += len as u64;
+                    Block { data: Pool::take(&self.pool, len), got: 0, touched: now }
                 });
-                let n = (buf.len() - done).min(size - inp);
-                s.data[inp..inp + n].copy_from_slice(&buf[done..done + n]);
-                s.touched = now;
-                s.written = (s.written + n as u32).min(size as u32);
+                let inb = (inp % BLOCK) as usize;
+                let n = (buf.len() - done).min(b.data.len() - inb);
+                b.data[inb..inb + n].copy_from_slice(&buf[done..done + n]);
+                // 16 КБ на границе файлов пишутся по частям: пришли, когда записан их конец
+                let end = inb + n;
+                for c in inb / CHUNK as usize..end.div_ceil(CHUNK as usize) {
+                    if end >= ((c + 1) * CHUNK as usize).min(b.data.len()) {
+                        b.got |= 1 << c;
+                    }
+                }
+                b.touched = now;
                 done += n;
                 at += n as u64;
             }
+            if grew {
+                over = self.excess(g) > 0;
+            }
         }
-        if grew && self.over() {
+        if over {
             self.wake.notify_one();
         }
         Ok(())
@@ -324,7 +429,6 @@ impl PieceCache {
     fn completed(&self, p: u32) {
         if let Some(s) = self.st.lock().slots.get_mut(&p) {
             s.verified = true;
-            s.written = self.piece_size(p);
         }
     }
 }
@@ -383,7 +487,7 @@ impl CacheFactory {
 
     /// Сколько байт ждут в пуле свободных буферов
     pub fn pooled(&self) -> u64 {
-        self.pool.lock().bytes
+        self.pool.lock().blocks.len() as u64 * BLOCK as u64
     }
 
     pub fn total_filled(&self) -> u64 {
@@ -444,6 +548,10 @@ impl TorrentStorage for CacheStorage {
     fn on_piece_completed(&self, piece_index: ValidPieceIndex) -> anyhow::Result<()> {
         self.cache.completed(piece_index.get());
         Ok(())
+    }
+
+    fn is_in_memory(&self) -> bool {
+        true
     }
 
     fn has_piece(&self, piece_index: ValidPieceIndex) -> anyhow::Result<bool> {

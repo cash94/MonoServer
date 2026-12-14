@@ -1,0 +1,20 @@
+[package]
+name = "monoserver-ui"
+version = "2.0.9"
+edition = "2021"
+description = "Нативный экран MonoServer для Hisense VIDAA (DirectFB + менеджер приложений APM)"
+publish = false
+
+[[bin]]
+name = "monoserver-ui"
+path = "src/main.rs"
+
+[dependencies]
+fontdue = "0.9"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

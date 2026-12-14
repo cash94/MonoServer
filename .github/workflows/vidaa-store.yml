@@ -1,0 +1,77 @@
+# Выкладка MonoServer для Hisense VIDAA в VidaApp Store — только вручную:
+# Actions → vidaa-store → Run workflow → тег релиза (v2.0.6). Берёт MonoServer-VIDAA.ipk из этого
+# релиза (собирает build.yml), загружает, подписывает ключом автора и публикует.
+# Версия пакета VIDAA впереди серверной (сервер 2.0.6 → пакет 2.0.9, rust/tools/build-vidaa.py);
+# магазин примет только версию выше текущей.
+#
+# Секреты (Settings → Secrets and variables → Actions), в репозитории их нет:
+#   VIDAA_AUTHOR_KEY — закрытый ключ автора, PEM целиком (author-ed25519.key.pem)
+#   VIDAA_AUTHOR_ID  — ID автора в магазине
+#   VIDAA_STORE_KIT  — комплект автора в base64: tar.gz с vidaapp-store.cjs, catalog-ipk.cjs,
+#                      catalog-release.cjs (комплект не публичный, поэтому не в git)
+# Ключ и комплект пишутся во временный каталог раннера; из форков секреты недоступны.
+name: vidaa-store
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Тег релиза с MonoServer-VIDAA.ipk (например v2.0.6)'
+        required: true
+      notes:
+        description: '«Что нового» в магазине (до 300 символов; пусто — ссылка на релиз)'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency: vidaa-store
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: vidaa-store
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: IPK из релиза
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern MonoServer-VIDAA.ipk --dir "$RUNNER_TEMP"
+          ls -la "$RUNNER_TEMP/MonoServer-VIDAA.ipk"
+
+      - name: Выкладка в VidaApp Store
+        env:
+          AUTHOR_KEY: ${{ secrets.VIDAA_AUTHOR_KEY }}
+          AUTHOR_ID: ${{ secrets.VIDAA_AUTHOR_ID }}
+          STORE_KIT: ${{ secrets.VIDAA_STORE_KIT }}
+          NOTES: ${{ inputs.notes }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$AUTHOR_KEY" ] || [ -z "$AUTHOR_ID" ] || [ -z "$STORE_KIT" ]; then
+            echo "::error::Нет секретов VIDAA_AUTHOR_KEY / VIDAA_AUTHOR_ID / VIDAA_STORE_KIT"
+            exit 1
+          fi
+          KIT="$RUNNER_TEMP/vidaa-kit"
+          mkdir -m 700 "$KIT"
+          echo "$STORE_KIT" | base64 -d | tar xz -C "$KIT"
+          umask 077
+          printf '%s\n' "$AUTHOR_KEY" > "$KIT/author-key.pem"
+          chmod 600 "$KIT/author-key.pem"
+          # «Что нового»: из поля запуска, иначе ссылка на релиз
+          [ -n "$NOTES" ] || NOTES="Сервер MonoServer ${TAG#v}. Что нового: github.com/cash94/MonoServer/releases/tag/$TAG"
+          cd "$KIT"
+          node vidaapp-store.cjs release --ipk "$RUNNER_TEMP/MonoServer-VIDAA.ipk" \
+            --key "$KIT/author-key.pem" --author "$AUTHOR_ID" --notes "$NOTES" --yes
+
+      - name: Уборка
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/vidaa-kit"

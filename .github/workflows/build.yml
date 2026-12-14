@@ -3,7 +3,9 @@
 # musl x64/arm64/arm, Windows x64 — zig; Android — NDK раннера; libmonoserver.so для
 # Tizen) → Samsung Tizen: MonoServer-Tizen6.wgt (6+, Rust: rust/tools/build-tizen.py) и
 # MonoServer-Tizen.wgt (ниже 6, C# и MonoTorrent: tools/build.py, service/), пакеты ASUSTOR
-# из архивов Linux, MonoServer-webOS.ipk (rust/tools/build-webos.py), APK (Gradle). APK подписывается ключом из секретов KEYSTORE_B64,
+# из архивов Linux, MonoServer-webOS.ipk (rust/tools/build-webos.py), MonoServer-VIDAA.ipk
+# (rust/tools/build-vidaa.py: версия пакета VIDAA = серверная + 3 в последней цифре; в магазин
+# VidaApp — вручную, workflow vidaa-store.yml), APK (Gradle). APK подписывается ключом из секретов KEYSTORE_B64,
 # KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD; без них — debug-APK.
 # Пакет для ТВ без подписи: сертификат Samsung привязан к телевизору (DUID),
 # подписывает тот, кто ставит, — Apps2Samsung или Tizen Studio.
@@ -69,6 +71,16 @@ jobs:
           python3 rust/tools/build-webos.py --exe rust/target/armv7-unknown-linux-musleabihf/release/MonoServer --version "$VER"
           ls -la dist/MonoServer-webOS.ipk
 
+      - name: VIDAA
+        run: |
+          pip install pillow
+          (cd rust/vidaa/ui && cargo zigbuild --release --target armv7-unknown-linux-gnueabihf.2.17)
+          python3 rust/tools/build-vidaa.py --exe rust/target/armv7-unknown-linux-gnueabihf/release/MonoServer \
+            --ui rust/vidaa/ui/target/armv7-unknown-linux-gnueabihf/release/monoserver-ui
+          # Имя для релиза постоянное, версия — внутри пакета
+          mv dist/tv.j0hnny94.monoserver_*_mtk9618.ipk dist/MonoServer-VIDAA.ipk
+          ls -la dist/MonoServer-VIDAA.ipk
+
       - name: ASUSTOR
         run: |
           python3 tools/build-asustor.py --version "$VER"
@@ -118,6 +130,7 @@ jobs:
             dist/MonoServer-windows-x64.zip \
             dist/MonoServer-Android-armeabi-v7a.apk \
             dist/MonoServer-webOS.ipk \
+            dist/MonoServer-VIDAA.ipk \
             dist/MonoServer-ASUSTOR-x64.apk dist/MonoServer-ASUSTOR-arm64.apk $PRE \
             --title "MonoServer ${GITHUB_REF_NAME#v}" \
             --notes-file rust/RELEASE-NOTES.md

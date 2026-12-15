@@ -1784,6 +1784,7 @@ dependencies = [
  "reqwest",
  "ring",
  "serde_json",
+ "socket2",
  "tokio",
  "tokio-util",
 ]

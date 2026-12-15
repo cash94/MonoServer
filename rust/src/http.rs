@@ -189,7 +189,20 @@ impl Http {
 
     /// Порт занят — ошибка (стоит другой TorrServer)
     pub async fn bind(&self) -> std::io::Result<tokio::net::TcpListener> {
-        let l = match tokio::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, self.port)).await {
+        // [::] с IPV6_V6ONLY=0 — и IPv4, и IPv6. В Windows по умолчанию V6ONLY=1:
+        // без этого слушали бы только IPv6 (localhost=::1 открывался, адрес в сети — нет)
+        let dual = || -> std::io::Result<tokio::net::TcpListener> {
+            use socket2::{Domain, Protocol, Socket, Type};
+            let s = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
+            s.set_only_v6(false)?;
+            #[cfg(unix)]
+            s.set_reuse_address(true)?;
+            s.bind(&std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, self.port)).into())?;
+            s.listen(1024)?;
+            s.set_nonblocking(true)?;
+            tokio::net::TcpListener::from_std(s.into())
+        };
+        let l = match dual() {
             Ok(l) => l,
             Err(_) => tokio::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, self.port)).await?,
         };

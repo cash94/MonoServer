@@ -213,7 +213,8 @@ impl Auth {
 
     // Проверенный Basic помним 10 минут: PBKDF2 на каждый Range-запрос плеера дорог
     fn from_basic(&self, header: &str, ip: &str) -> Option<Who> {
-        if let Some((w, until)) = self.basic_cache.lock().get(header).cloned() {
+        let cached = self.basic_cache.lock().get(header).cloned();
+        if let Some((w, until)) = cached {
             if Instant::now() < until && self.accounts.current(&w) {
                 return Some(w);
             }

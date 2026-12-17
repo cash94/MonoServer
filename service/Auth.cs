@@ -177,6 +177,10 @@ namespace TorrStreamTorrServer
             User u = null;
             bool tried = false;
             string auth = req.Header("Authorization") ?? "";
+            // Без входа: где вход выключен, и (если разрешено) из домашней сети.
+            // Там неверные данные клиента — не ошибка: не считаем их и не блокируем
+            bool lan = accounts.LanWithoutAuth && IsLan(c.Ip);
+            bool open = !accounts.RequireAuth || lan;
             var session = Cookie(req, "ms_session");
             if (!string.IsNullOrEmpty(session)) u = accounts.BySession(session);
             if (u == null && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
@@ -187,7 +191,7 @@ namespace TorrStreamTorrServer
             if (u == null && auth.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
             {
                 tried = true;
-                if (Blocked(c.Ip)) { c.Error = "слишком много неверных паролей — попробуйте через 10 минут"; c.ErrorCode = 429; return c; }
+                if (!open && Blocked(c.Ip)) { c.Error = "слишком много неверных паролей — попробуйте через 10 минут"; c.ErrorCode = 429; return c; }
                 u = FromBasic(auth, c.Ip);
             }
             string token = req.Q("token");
@@ -215,16 +219,13 @@ namespace TorrStreamTorrServer
                 c.User = u;
                 return c;
             }
-            if (tried)
+            if (tried && !open)
             {
                 Fail(c.Ip);
                 c.Error = "неверный логин, пароль или ключ";
                 c.ErrorCode = 401;
             }
-            // Без входа: где вход выключен, и (если разрешено) из домашней сети
-            bool lan = accounts.LanWithoutAuth && IsLan(c.Ip);
-            c.Anonymous = !accounts.RequireAuth || lan;
-            if (c.Anonymous && c.ErrorCode == 401) { c.Error = null; c.ErrorCode = 0; }
+            c.Anonymous = open;
             // Веб-интерфейс из домашней сети — сразу admin, но только со своей страницы
             // (OwnPage): CORS у службы открыт всем, и иначе любой сайт, открытый в
             // браузере дома, управлял бы службой от имени admin

@@ -241,6 +241,10 @@ impl Auth {
             c.user = self.accounts.admin();
             return c;
         }
+        // Без входа: где вход выключен, и (если разрешено) из домашней сети.
+        // Там неверные данные клиента — не ошибка: не считаем их и не блокируем
+        let lan = self.accounts.lan_without_auth() && is_lan(&c.ip);
+        let open = !self.accounts.require_auth() || lan;
         let mut u: Option<Who> = None;
         let mut tried = false;
         let auth = header(h, "Authorization").unwrap_or("");
@@ -254,7 +258,7 @@ impl Auth {
         }
         if u.is_none() && low.starts_with("basic ") {
             tried = true;
-            if self.blocked(&c.ip) {
+            if !open && self.blocked(&c.ip) {
                 c.error = Some("слишком много неверных паролей — попробуйте через 10 минут".into());
                 c.error_code = 429;
                 return c;
@@ -288,18 +292,12 @@ impl Auth {
             c.user = Some(u);
             return c;
         }
-        if tried {
+        if tried && !open {
             self.fail(&c.ip);
             c.error = Some("неверный логин, пароль или ключ".into());
             c.error_code = 401;
         }
-        // Без входа: где вход выключен, и (если разрешено) из домашней сети
-        let lan = self.accounts.lan_without_auth() && is_lan(&c.ip);
-        c.anonymous = !self.accounts.require_auth() || lan;
-        if c.anonymous && c.error_code == 401 {
-            c.error = None;
-            c.error_code = 0;
-        }
+        c.anonymous = open;
         // Веб-интерфейс из домашней сети — сразу admin, но только со своей страницы
         c.lan_admin = lan && !tried && own_page(h);
         c

@@ -68,6 +68,7 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             Autostart.runOnOpen(this)
             handler.postDelayed({ refresh() }, 300)
+            Updater.checkOnLaunch(this)
         }
         // На телевизоре фокус сразу на главной кнопке — иначе первое нажатие
         // пульта уходит на поиск, куда его поставить
@@ -91,6 +92,7 @@ class MainActivity : AppCompatActivity() {
         remoteAskAt = 0
         playerBtn.text = "Плеер: ${Players.label(this)}"
         handler.post(tick)
+        Updater.resume(this)
     }
 
     override fun onPause() {
@@ -216,6 +218,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Нет браузера — откройте $url на другом устройстве по адресу сервера", Toast.LENGTH_LONG).show()
             }
         }, Ui.matchWidth(dp(10)))
+        toolsCard.addView(Ui.button(this, "Проверить обновления") { Updater.checkNow(this) }, Ui.matchWidth(dp(10)))
         left.addView(toolsCard, Ui.matchWidth(gap))
 
         // Работа в фоне: без этого телефоны и приставки выгружают сервер

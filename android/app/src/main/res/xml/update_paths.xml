@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Папка update/ со скачанным APK (Updater.kt): во внешней папке приложения, а без неё — во внутренней -->
+<paths>
+    <external-files-path name="update" path="update/" />
+    <files-path name="update_internal" path="update/" />
+</paths>

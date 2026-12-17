@@ -13,6 +13,8 @@
          из фона открывается только с разрешением «Поверх других приложений» -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Обновление приложения из релизов GitHub (Updater.kt) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Работает и на Android TV (приставки, телевизоры): сенсор и leanback не
          обязательны, иначе установщики ТВ считали бы APK несовместимым -->
@@ -40,9 +42,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Magnet-ссылки из любых приложений: «Открыть с помощью → MonoServer» -->
+        <!-- Magnet-ссылки из любых приложений: «Открыть с помощью → MonoServer».
+             Своя задача (taskAffinity=""): приложения открывают ссылку с NEW_TASK, и без
+             этого окно вставало в задачу MonoServer поверх главного экрана — после плеера
+             возвращались на него, а не в приложение, откуда пришли -->
         <activity
             android:name=".PlayActivity"
+            android:taskAffinity=""
+            android:autoRemoveFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:label="@string/app_name">
@@ -90,6 +97,17 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Скачанный APK обновления — установщику системы (Updater.kt) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.update_provider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <!-- Работа в фоне: служба спец. возможностей (KeepAliveService) -->
         <service

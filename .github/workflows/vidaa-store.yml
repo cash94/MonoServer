@@ -68,9 +68,12 @@ jobs:
           chmod 600 "$KIT/author-key.pem"
           # «Что нового»: из поля запуска, иначе ссылка на релиз
           [ -n "$NOTES" ] || NOTES="Сервер MonoServer ${TAG#v}. Что нового: github.com/cash94/MonoServer/releases/tag/$TAG"
+          # Кабинет с 2026-12-16 на vidaa.space; комплект по умолчанию идёт на vidaa.cloud, а там
+          # загрузка отклоняется с «origin» (кабинет ждёт Origin нового адреса)
           cd "$KIT"
           node vidaapp-store.cjs release --ipk "$RUNNER_TEMP/MonoServer-VIDAA.ipk" \
-            --key "$KIT/author-key.pem" --author "$AUTHOR_ID" --notes "$NOTES" --yes
+            --key "$KIT/author-key.pem" --author "$AUTHOR_ID" --notes "$NOTES" --yes \
+            --server https://vidaa.space
 
       - name: Уборка
         if: always()

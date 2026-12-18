@@ -26,6 +26,13 @@ start() {
   mkdir -p "$DATA" || { echo "нет доступа к $DATA" >&2; return 1; }
   chmod 755 "$DIR/MonoServer" 2>/dev/null
   rm -f "$DATA/code"
+  # Вместе с телевизором — как TorrServer (torrserv.matrix.app): init.d Homebrew Channel
+  # запускает сервер прямо фоном, без systemd-run и nohup — их в начале загрузки может не быть
+  if [ "$2" = boot ]; then
+    echo "[webOS] $(date '+%F %T') автозапуск, порт $1" > "$DATA/launch.log"
+    MONOSERVER_DATA="$DATA" MONOSERVER_LEAVE=1 sh "$DIR/monoserver.sh" run "$1" >> "$DATA/launch.log" 2>&1 < /dev/null &
+    return 0
+  fi
   # systemd-run — отдельной службой самого systemd: команда Homebrew Channel выполняется
   # в группе процессов его службы, и вместе с ней systemd погасил бы и сервер
   if command -v systemd-run > /dev/null 2>&1; then
@@ -95,6 +102,6 @@ case "$1" in
       curl -sf -m 3 http://127.0.0.1:8099/echo > /dev/null 2>&1 && exit 0
       PORT=18099
     fi
-    start $PORT;;
+    start $PORT boot;;
   *) echo "monoserver.sh start|stop|autostart on|off|state|boot" >&2; exit 2;;
 esac

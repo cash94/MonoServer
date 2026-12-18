@@ -510,7 +510,13 @@ impl Engine {
         }
         let _ = self.trackers.set(trackers);
 
-        let ip6 = s.enable_ipv6;
+        // Ядро без IPv6 (EAFNOSUPPORT, ikatson/rqbit#666): слушатель и DHT на [::] уронили бы
+        // весь торрент-движок — тогда пиры только по IPv4, как с выключенной галкой
+        let mut ip6 = s.enable_ipv6;
+        if ip6 && std::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, 0)).is_err() {
+            self.log.add("IPv6 в системе нет — пиры только по IPv4");
+            ip6 = false;
+        }
         let port = s.peers_listen_port as u16;
         let listen_addr: SocketAddr = if ip6 { (std::net::Ipv6Addr::UNSPECIFIED, port).into() } else { ([0, 0, 0, 0], port).into() };
         let mut opts = SessionOptions {

@@ -576,6 +576,10 @@ namespace TorrStreamTorrServer
                 }
                 // API TorrServer и потоки: вошедший, зритель мастера (только потоки) или без входа, где можно
                 bool streamRoute = path == "/stream" || path.StartsWith("/stream/") || path.StartsWith("/play/");
+                // Как streamNoAuth у TorrServer: /stream…&play без входа — только файл торрента, который
+                // уже есть на сервере (штатный плеер Lampa не шлёт пароль). Добавить новый — со входом
+                if (c.User == null && c.Remote == null && !c.Anonymous && streamRoute && !path.StartsWith("/play/") && req.Has("play"))
+                    return StreamNoAuth(client, s, req, c);
                 if (c.User == null && !(c.Remote != null && streamRoute) && !c.Anonymous) return Unauthorized(s, req, c);
                 if (c.ErrorCode != 0 && c.User == null && c.Remote == null) return Unauthorized(s, req, c);
                 if (path == "/torrents") return Torrents(s, req, c);
@@ -863,6 +867,19 @@ namespace TorrStreamTorrServer
             }
             finally { accounts.AddHttp(c.Login, c.Remote, sent); }
             return true;
+        }
+
+        // /stream?link=<хэш или magnet>&index=N&play без входа: торрента на сервере нет — 401,
+        // как и без play; списки пользователей и сведения о торренте не трогаем
+        bool StreamNoAuth(TcpClient client, Stream s, Request req, Caller c)
+        {
+            string hash = TorrEngine.HashFromLink(req.Q("link") ?? "");
+            var e = hash != null ? engine.OpenAsync(hash).GetAwaiter().GetResult() : null;
+            if (e == null) return Unauthorized(s, req, c);
+            if (!engine.WaitInfoAsync(e, InfoTimeoutMs).GetAwaiter().GetResult()) return SendText(s, req, 404, "torrent info timeout");
+            var stat = int.TryParse(req.Q("index"), out int index) ? engine.FileById(e, index) : engine.SingleFile(e);
+            if (stat == null || stat.File == null) return SendText(s, req, 404, "file index out of range");
+            return ServeFile(client, s, req, c, e, stat);
         }
 
         // /stream?link=…&index=N&play|stat|m3u|preload — как у TorrServer

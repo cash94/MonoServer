@@ -58,7 +58,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "monoserver-ui"
-version = "2.0.9"
+version = "2.0.10"
 dependencies = [
  "fontdue",
 ]

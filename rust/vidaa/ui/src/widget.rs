@@ -7,9 +7,10 @@
 // {"action":"toggle"}: лаунчер запускает MonoServer, start_monoserver.sh включает или
 // выключает сервер. Произвольный shell в action лаунчер не принимает.
 //
-// Плюс статический провайдер /var/local/vidaapp-launcher/providers/<AppId>.json с состоянием
-// «Выключен»: после перезагрузки ТВ сервер не запущен (автозапуска нет), а виджет уже есть
-// и включает его.
+// Плюс статический провайдер /var/local/vidaapp-launcher/providers/<AppId>.json: виджет есть
+// и без нашего процесса (после перезагрузки ТВ) и включает сервер. Пишем в него то же, что
+// шлём POST'ом, и вместе с ним: провайдер с вечным «Выключен» лаунчер перечитывал поверх
+// живого состояния — виджет мигал «Работает»/«Выключен» при работающем сервере.
 
 use crate::{flock, http_get, json_bool, json_str, local_ip, log, open_log, APP_ID, PORT};
 use std::fs::File;
@@ -103,21 +104,16 @@ fn http_post(port: u16, path: &str, body: &str) -> Result<u16, String> {
     Ok(text.split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap_or(0))
 }
 
-// Статический drop-in: лаунчер видит виджет и без нашего процесса
-fn write_provider() {
-    if !std::path::Path::new(LAUNCHER_DIR).is_dir() {
-        log("лаунчера нет (нет /var/local/vidaapp-launcher) — провайдер не пишу");
-        return;
-    }
+// Статический drop-in с текущим состоянием. «Выключен» — без ttl; работающий — с ttl, как
+// POST: после перезагрузки ТВ (процесса нет) лаунчер покажет «Не в сети», а не «Работает»
+fn write_provider(s: &Srv) -> Result<(), String> {
     let dir = format!("{}/providers", LAUNCHER_DIR);
     let _ = std::fs::create_dir_all(&dir);
     let path = format!("{}/{}.json", dir, APP_ID);
-    let body = format!("{{\"schema\":1,\"appId\":\"{}\",\"widget\":{}}}\n", APP_ID, widget_json(&Srv::Off, 0));
+    let ttl = if *s == Srv::Off { 0 } else { TTL };
+    let body = format!("{{\"schema\":1,\"appId\":\"{}\",\"widget\":{}}}\n", APP_ID, widget_json(s, ttl));
     let tmp = format!("{}.tmp", path);
-    match std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, &path)) {
-        Ok(()) => log(&format!("провайдер записан: {}", path)),
-        Err(e) => log(&format!("провайдер {}: {}", path, e)),
-    }
+    std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| format!("провайдер {}: {}", path, e))
 }
 
 pub fn run(data: &str) {
@@ -131,7 +127,10 @@ pub fn run(data: &str) {
         }
     }
     log(&format!("виджет лаунчера, monoserver-ui {} pid={}", env!("CARGO_PKG_VERSION"), std::process::id()));
-    write_provider();
+    let provider = std::path::Path::new(LAUNCHER_DIR).is_dir();
+    if !provider {
+        log("лаунчера нет (нет /var/local/vidaapp-launcher) — провайдер не пишу");
+    }
 
     let mut sent: Option<(Srv, Instant)> = None;
     let mut last_err = String::new();
@@ -143,11 +142,16 @@ pub fn run(data: &str) {
         };
         if due {
             let changed = sent.as_ref().map_or(true, |(p, _)| *p != s);
-            let err = match http_post(LAUNCHER_PORT, "/api/v1/widget", &widget_json(&s, TTL)) {
+            // Провайдер — первым: лаунчер, перечитав его, увидит то же, что пришло POST'ом
+            let file_err = if provider { write_provider(&s).err() } else { None };
+            let mut err = match http_post(LAUNCHER_PORT, "/api/v1/widget", &widget_json(&s, TTL)) {
                 Ok(code) if (200..300).contains(&code) => String::new(),
                 Ok(code) => format!("лаунчер ответил HTTP {}", code),
                 Err(e) => format!("лаунчер недоступен: {}", e),
             };
+            if let Some(e) = file_err {
+                err = if err.is_empty() { e } else { format!("{}; {}", err, e) };
+            }
             if err.is_empty() && (changed || !last_err.is_empty()) {
                 log(&format!("виджет: {:?}", s));
             } else if !err.is_empty() && err != last_err {

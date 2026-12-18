@@ -476,6 +476,11 @@ impl Http {
         }
         // API TorrServer и потоки: вошедший, зритель мастера (только потоки) или без входа, где можно
         let stream_route = path == "/stream" || path.starts_with("/stream/") || path.starts_with("/play/");
+        // Как streamNoAuth у TorrServer: /stream…&play без входа — только файл торрента, который
+        // уже есть на сервере (штатный плеер Lampa не шлёт пароль). Добавить новый — со входом
+        if c.user.is_none() && c.remote.is_none() && !c.anonymous && stream_route && !path.starts_with("/play/") && req.has("play") {
+            return self.stream_no_auth(req, c).await;
+        }
         if c.user.is_none() && !(c.remote.is_some() && stream_route) && !c.anonymous {
             return Ok(self.unauthorized(req, c));
         }
@@ -890,6 +895,25 @@ impl Http {
             return Ok(self.json(req, self.status(c, &h)));
         }
         Ok(self.serve_file(req, c, &h, f).await)
+    }
+
+    // /stream?link=<хэш или magnet>&index=N&play без входа: торрента на сервере нет — 401,
+    // как и без play; списки пользователей и сведения о торренте не трогаем
+    async fn stream_no_auth(self: &Arc<Self>, req: &Req, c: &Caller) -> Result<Response<Body>, HttpError> {
+        let Some(hash) = req.q("link").and_then(engine::hash_from_link).filter(|h| self.engine.open(h)) else {
+            return Ok(self.unauthorized(req, c));
+        };
+        if !self.engine.wait_info(&hash, INFO_TIMEOUT_MS).await {
+            return Ok(self.text(req, 404, "torrent info timeout"));
+        }
+        let f = match req.q("index").and_then(|i| i.trim().parse::<i64>().ok()) {
+            Some(i) => self.engine.file_by_id(&hash, i),
+            None => self.engine.single_file(&hash),
+        };
+        let Some(f) = f.filter(|f| f.fidx.is_some()) else {
+            return Ok(self.text(req, 404, "file index out of range"));
+        };
+        Ok(self.serve_file(req, c, &hash, f).await)
     }
 
     fn start_preload(self: &Arc<Self>, hash: &str, f: FileStat, from: i64, who: &str) -> tokio::sync::watch::Receiver<Option<bool>> {

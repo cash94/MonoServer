@@ -67,7 +67,7 @@ Android на x86, процессоры MIPS.
 
 ## Сборка
 
-Rust-сервер — `rust/`. Все платформы собирает CI (`.github/workflows/build.yml`) по тегу
+Rust-сервер — `rust/` в ветке [`rust`](https://github.com/cash94/MonoServer/tree/rust). Все платформы собирает CI (`.github/workflows/build.yml`) по тегу
 `v*`: тег `v2.0.13` → релиз с файлами из таблицы выше.
 
 ```
@@ -80,8 +80,8 @@ python rust/tools/build-vidaa.py --exe <linux-arm MonoServer> --ui <monoserver-u
 
 Нужны rustup с целями, zig (`pip install ziglang`) и cargo-zigbuild; для Tizen ещё .NET SDK 8+,
 для Android — NDK, JDK 11+ и Android SDK. Устройство сервера и отличия от C#-версии —
-[rust/PORTING.md](rust/PORTING.md), сборка для Tizen 4.0–5.5 —
-[rust/TIZEN45-WGT-BUILD.md](rust/TIZEN45-WGT-BUILD.md).
+[rust/PORTING.md](https://github.com/cash94/MonoServer/blob/rust/rust/PORTING.md), сборка для Tizen 4.0–5.5 —
+[rust/TIZEN45-WGT-BUILD.md](https://github.com/cash94/MonoServer/blob/rust/rust/TIZEN45-WGT-BUILD.md).
 
 ## Лицензия
 

@@ -717,12 +717,17 @@ namespace TorrStreamTorrServer
             {
                 case "add":
                 {
-                    bool save = (o.Bool("save_to_db") ?? false) && owner != null;
+                    // Админ добавляет в список другого пользователя (веб-интерфейс: "user")
+                    string forUser = c.Admin ? (o.Str("user") ?? "").Trim() : "";
+                    User target = null;
+                    if (forUser.Length > 0 && (target = accounts.Get(forUser)) == null) return SendText(s, req, 400, "пользователь не найден");
+                    bool save = target != null || ((o.Bool("save_to_db") ?? false) && owner != null);
                     long tmdbId = TorrMeta.TmdbId(o.TryGetValue("tmdb_id", out var tv) ? tv : null);
                     int[] seasons = TorrMeta.Seasons(o.TryGetValue("seasons", out var sv) ? sv : null);
                     var e = engine.AddAsync(o.Str("link"), o.Str("title"), o.Str("poster"), o.Str("data"), o.Str("category"), save).GetAwaiter().GetResult();
                     engine.SetTmdb(e.Hash, tmdbId, seasons);
-                    if (save || accounts.Own(owner, e.Hash) != null) accounts.Keep(owner, e, o.Str("title"), o.Str("data"), o.Str("category"), tmdbId, seasons);
+                    if (target != null) accounts.Keep(target, e, o.Str("title"), o.Str("data"), o.Str("category"), tmdbId, seasons);
+                    else if (save || accounts.Own(owner, e.Hash) != null) accounts.Keep(owner, e, o.Str("title"), o.Str("data"), o.Str("category"), tmdbId, seasons);
                     else MarkTemp(c, e.Hash);
                     return SendJson(s, req, Status(c, e));
                 }

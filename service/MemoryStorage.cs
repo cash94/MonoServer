@@ -1,7 +1,8 @@
 // Куски торрента — только в памяти, как кэш TorrServer: на диск телевизора
 // ничего не пишем (мало места, износ флеш-памяти). MonoTorrent пишет и читает
 // через IPieceWriter — это он и есть (MemoryStorage), а данные каждого торрента
-// лежат в своём PieceStore: кусок целиком в byte[], лимит — «Размер кэша».
+// лежат в своём PieceStore: кусок целиком в своём буфере вне кучи .NET
+// (PieceBuffer), лимит — «Размер кэша».
 //
 // Места не хватает — вытесняем проверенный кусок, который дольше всех не
 // трогали и который не нужен ни одному читателю (окно вокруг позиции, см.
@@ -14,6 +15,7 @@
 // считал бы кусок скачанным и не стал бы качать его снова при перемотке назад.
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading;
 using MonoTorrent;
 using MonoTorrent.PieceWriter;
@@ -30,7 +32,7 @@ namespace TorrStreamTorrServer
 
         class Slot
         {
-            public byte[] Data;
+            public PieceBuffer Data;
             public bool Verified;
             public long Touched;     // Now() последнего обращения, мс
             public int Written;      // байт записано — сколько скачано (для /cache)
@@ -134,7 +136,7 @@ namespace TorrStreamTorrServer
         public readonly long TotalSize;
         readonly object sync = new object();
         readonly Dictionary<int, Slot> slots = new Dictionary<int, Slot>();
-        readonly Stack<byte[]> spare = new Stack<byte[]>();
+        readonly Stack<PieceBuffer> spare = new Stack<PieceBuffer>();
         // Служебный кэш: начало и конец файла, который смотрят (заголовок, индекс
         // MKV / moov MP4) — в Capacity не считаются и не вытесняются (SetPinned)
         HashSet<int> pinned = new HashSet<int>();
@@ -251,7 +253,7 @@ namespace TorrStreamTorrServer
                         slot = new Slot { Data = Allocate(piece, ref evicted) };
                         slots[piece] = slot;
                     }
-                    data.Slice(0, n).CopyTo(new Span<byte>(slot.Data, inPiece, n));
+                    data.Slice(0, n).CopyTo(slot.Data.Span(inPiece, n));
                     slot.Touched = Now();
                     slot.Written = Math.Min(PieceSize(piece), slot.Written + n);
                     (slot.Got ?? (slot.Got = new Coverage(PieceSize(piece)))).Mark(inPiece, n);
@@ -287,7 +289,7 @@ namespace TorrStreamTorrServer
                 int n = Math.Min(dst.Length, AvailableLocked(piece, inPiece));
                 if (n <= 0) return 0;
                 Slot slot = slots[piece];
-                new ReadOnlySpan<byte>(slot.Data, inPiece, n).CopyTo(dst);
+                slot.Data.Span(inPiece, n).CopyTo(dst);
                 slot.Touched = Now();
                 return n;
             }
@@ -332,7 +334,7 @@ namespace TorrStreamTorrServer
                 if (!slots.TryGetValue(piece, out slot) || (verifiedOnly && !slot.Verified)) break;
                 int n = Math.Min(dst.Length, PieceSize(piece) - inPiece);
                 if (n <= 0) break;
-                new ReadOnlySpan<byte>(slot.Data, inPiece, n).CopyTo(dst);
+                slot.Data.Span(inPiece, n).CopyTo(dst);
                 slot.Touched = Now();
                 done += n;
                 offset += n;
@@ -440,23 +442,41 @@ namespace TorrStreamTorrServer
         {
             lock (sync)
             {
+                if (disposed) return;
                 disposed = true;
-                slots.Clear();
-                spare.Clear();
+                FreeAllLocked();
                 Monitor.PulseAll(sync);
             }
+            GC.SuppressFinalize(this);
+        }
+
+        // Забыли Dispose — буферы не должны остаться в памяти навсегда
+        ~PieceStore() { FreeAllLocked(); }
+
+        void FreeAllLocked()
+        {
+            foreach (var slot in slots.Values) slot.Data.Free();
+            slots.Clear();
+            while (spare.Count > 0) spare.Pop().Free();
+        }
+
+        // Буфер вытесненного куска — в запас под следующий или сразу системе
+        void Release(PieceBuffer data)
+        {
+            if (spare.Count < SpareKeep) spare.Push(data);
+            else data.Free();
         }
 
         // Буфер под новый кусок; не влезает в лимит — сначала вытеснить.
         // Вытеснить нечего (всё нужно читателям) — всё равно выделяем: лимит
         // мягкий, а размер окна читателей и так от него считается
-        byte[] Allocate(int piece, ref List<int> evicted)
+        PieceBuffer Allocate(int piece, ref List<int> evicted)
         {
             // Закреплённый кусок места в кэше не занимает — и ничего не вытесняет
             if (!pinned.Contains(piece))
                 EvictDownTo(capacity - PieceLength, piece, ref evicted);
-            byte[] data = spare.Count > 0 ? spare.Pop() : new byte[PieceLength];
-            while (spare.Count > SpareKeep) spare.Pop();
+            PieceBuffer data = spare.Count > 0 ? spare.Pop() : new PieceBuffer(PieceLength);
+            while (spare.Count > SpareKeep) spare.Pop().Free();
             return data;
         }
 
@@ -472,7 +492,7 @@ namespace TorrStreamTorrServer
                 if (victim < 0) break;
                 var data = slots[victim].Data;
                 slots.Remove(victim);
-                if (data.Length == PieceLength && spare.Count < SpareKeep) spare.Push(data);
+                Release(data);
                 (evicted ?? (evicted = new List<int>())).Add(victim);
             }
         }
@@ -510,7 +530,7 @@ namespace TorrStreamTorrServer
                 int victim = (int)victims[i * 3 + 2];
                 var data = slots[victim].Data;
                 slots.Remove(victim);
-                if (data.Length == PieceLength && spare.Count < SpareKeep) spare.Push(data);
+                Release(data);
                 (evicted ?? (evicted = new List<int>())).Add(victim);
             }
             return true;
@@ -530,7 +550,7 @@ namespace TorrStreamTorrServer
                 if (disposed) return 0;
                 long before = (long)(slots.Count + spare.Count) * PieceLength;
                 EvictDownTo(Math.Max(0, target), -1, ref evicted);
-                spare.Clear();
+                while (spare.Count > 0) spare.Pop().Free();
                 freed = before - (long)slots.Count * PieceLength;
             }
             if (evicted != null)
@@ -559,6 +579,65 @@ namespace TorrStreamTorrServer
                 }
             }
             return best;
+        }
+    }
+
+    /// <summary>
+    /// Буфер куска вне кучи .NET. Куски по 0,25–16 МБ в byte[] попадали в кучу
+    /// больших объектов, и после закрытия торрента сборщик мусора держал её у себя:
+    /// на VPS (.NET 8) живая куча 1 МБ, а закоммичено ~55 МБ — процесс 182 МБ против
+    /// 6 МБ «после» у Rust. Здесь память возвращается системе сразу при Free.
+    /// Linux — mmap/munmap (не зависит от порога mmap в glibc: тот после первого
+    /// free растёт, и куски оседали бы в аренах malloc); прочие ОС и мелкие куски —
+    /// Marshal.AllocHGlobal. Все обращения — под блокировкой PieceStore
+    /// </summary>
+    public sealed unsafe class PieceBuffer
+    {
+        const int MmapFrom = 256 * 1024;
+        const int PROT_READ = 1, PROT_WRITE = 2, MAP_PRIVATE = 2, MAP_ANONYMOUS = 0x20;
+        // MAP_ANONYMOUS = 0x20 — у x86, x64, ARM; на прочих (MIPS…) — AllocHGlobal
+        static bool useMmap = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) &&
+            (RuntimeInformation.ProcessArchitecture == Architecture.Arm || RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ||
+             RuntimeInformation.ProcessArchitecture == Architecture.X86 || RuntimeInformation.ProcessArchitecture == Architecture.X64);
+
+        [DllImport("libc.so.6", EntryPoint = "mmap")]
+        static extern IntPtr Mmap(IntPtr addr, UIntPtr length, int prot, int flags, int fd, IntPtr offset);
+        [DllImport("libc.so.6", EntryPoint = "munmap")]
+        static extern int Munmap(IntPtr addr, UIntPtr length);
+
+        IntPtr ptr;
+        readonly bool mapped;
+        public readonly int Length;
+
+        public PieceBuffer(int length)
+        {
+            Length = length;
+            if (useMmap && length >= MmapFrom)
+            {
+                try
+                {
+                    var p = Mmap(IntPtr.Zero, (UIntPtr)(uint)length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, IntPtr.Zero);
+                    if (p != new IntPtr(-1) && p != IntPtr.Zero) { ptr = p; mapped = true; return; }
+                }
+                catch (Exception) { useMmap = false; }   // нет libc.so.6 — дальше без mmap
+            }
+            ptr = Marshal.AllocHGlobal(length);   // нет памяти — OutOfMemoryException, как у new byte[]
+        }
+
+        public Span<byte> Span(int offset, int length)
+        {
+            if (ptr == IntPtr.Zero) throw new ObjectDisposedException("PieceBuffer");
+            if ((uint)offset > (uint)Length || (uint)length > (uint)(Length - offset)) throw new ArgumentOutOfRangeException(nameof(offset));
+            return new Span<byte>((byte*)ptr + offset, length);
+        }
+
+        public void Free()
+        {
+            var p = ptr;
+            if (p == IntPtr.Zero) return;
+            ptr = IntPtr.Zero;
+            if (mapped) Munmap(p, (UIntPtr)(uint)Length);
+            else Marshal.FreeHGlobal(p);
         }
     }
 

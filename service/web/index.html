@@ -82,24 +82,92 @@ header.open #info { display: block; }
 .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; word-break: break-word; }
 .gc-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
 
-/* Карточки торрентов */
-.tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
-.tcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: grid; grid-template-columns: 78px 1fr; gap: 14px; align-items: start; min-width: 0; box-shadow: var(--shadow); transition: border-color .15s, transform .15s; }
-.tcard { position: relative; }
-.tcard:hover { border-color: var(--line2); }
-.tcard.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-bg), var(--shadow); }
-.tsel { position: absolute; top: 6px; left: 6px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: rgba(10,12,18,.55); cursor: pointer; opacity: .75; transition: opacity .15s; }
+/* Карточки торрентов — постеры 2:3 сеткой (по мотивам TorrCrab): сверху
+   статус и тип, при наведении — кнопки, снизу полоска кэша; под постером
+   название, размер, скорость, пиры. Пропорция — padding-top (aspect-ratio
+   в Chrome 66 нет) */
+.tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 18px 14px; }
+.tcard { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.tpw { position: relative; }
+.tposter { position: relative; width: 100%; padding-top: 150%; border-radius: var(--radius); overflow: hidden; cursor: pointer; background: linear-gradient(140deg, var(--accent), var(--accent2)); box-shadow: var(--shadow), 0 0 0 1px var(--line); transition: box-shadow .15s, transform .15s; }
+.pimg { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.92); font-size: 44px; font-weight: 700; }
+.pimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tcard:hover .tposter { box-shadow: 0 10px 28px rgba(0,0,0,.35), 0 0 0 1px var(--accent); }
+.tcard.active .tposter { box-shadow: var(--shadow), 0 0 0 1px rgba(60,207,116,.55); }
+.tcard.sel .tposter { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-bg); }
+.ttop { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; padding: 8px; background: linear-gradient(rgba(0,0,0,.6), rgba(0,0,0,0)); pointer-events: none; }
+.chip { display: inline-block; max-width: 100%; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 18px; color: #fff; background: rgba(10,12,18,.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: margin .15s; }
+.chip.ok { background: var(--ok); color: #05210f; }
+.chip.warn { background: var(--part); color: #2a1a00; }
+.chip.info { background: var(--accent); }
+.ttop > span:first-child { min-width: 0; display: flex; }
+.ttop .cat { flex: none; max-width: 48%; }
+.tover { position: absolute; left: 0; right: 0; bottom: 0; top: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: linear-gradient(rgba(0,0,0,.15), rgba(0,0,0,.65)); opacity: 0; transition: opacity .15s; }
+.tcard:hover .tover { opacity: 1; }
+.ibtn { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; border: 0; padding: 0; background: rgba(255,255,255,.18); color: #fff; cursor: pointer; transition: background .15s, transform .15s; }
+.ibtn:hover { background: var(--accent); transform: scale(1.06); text-decoration: none; }
+.ibtn.danger:hover { background: var(--bad); }
+.ibtn.play { width: 46px; height: 46px; background: var(--accent); }
+.ibtn svg.i { width: 18px; height: 18px; vertical-align: 0; }
+.tcache { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,.45); }
+.tcache:empty { display: none; }
+.tcache i { display: block; height: 100%; background: var(--ok); transition: width .4s; }
+.tinfo { min-width: 0; padding: 0 2px; }
+.tinfo .ttitle { font-size: 14px; height: 2.6em; }
+.tm3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3px 10px; margin-top: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tm3 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm3 b { color: var(--text); font-weight: 600; }
+.tinfo .owners { margin-top: 6px; }
+.tsel { position: absolute; top: 7px; left: 7px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: rgba(10,12,18,.6); cursor: pointer; opacity: 0; transition: opacity .15s; }
 .tcard:hover .tsel, .tcard.sel .tsel, .tgrid.selecting .tsel { opacity: 1; }
+.tcard:hover .ttop .st, .tcard.sel .ttop .st, .tgrid.selecting .ttop .st { margin-left: 32px; }
 .tsel input { margin: 0; cursor: pointer; }
+@media (hover: none) {
+  .tover { top: auto; padding: 36px 6px 10px; opacity: 1; background: linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.75)); }
+  .tsel { opacity: 1; }
+  .ttop .st { margin-left: 32px; }
+}
+/* Окна: добавление торрента, подробности торрента */
+.modal { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 20; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(5,7,12,.62); }
+.modal.on { display: flex; }
+.dialog { width: 100%; max-width: 660px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 24px 64px rgba(0,0,0,.45); animation: pop .16s ease-out; }
+.dialog.wide { max-width: 820px; }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.dlg-head h2 { margin: 0; font-size: 16px; font-weight: 650; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-btn { flex: none; width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--panel2); color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.x-btn:hover { color: var(--text); background: var(--panel3); }
+.dlg-body { padding: 16px 18px; overflow: auto; -webkit-overflow-scrolling: touch; }
+.dlg-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+.dlg-foot .grow { flex: 1 1 auto; font-size: 13px; }
+.add-grid { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 18px; align-items: start; }
+.pv { position: relative; padding-top: 150%; border-radius: 12px; overflow: hidden; background: linear-gradient(140deg, var(--accent), var(--accent2)); box-shadow: var(--shadow); }
+.pv-note { font-size: 11.5px; color: var(--muted); margin-top: 6px; text-align: center; line-height: 1.35; }
+.fld { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--muted); min-width: 0; }
+.fld + .fld, .fld-row, .fld-row + .fld, .fld + .switch-row { margin-top: 12px; }
+.fld > span { font-weight: 500; }
+.fld input, .fld select, .fld textarea { width: 100%; }
+.fld textarea { resize: vertical; min-height: 58px; font-family: var(--mono); font-size: 12.5px; line-height: 1.45; word-break: break-all; }
+.fld small { font-size: 12px; line-height: 1.4; }
+.fld small.warn { color: var(--part); }
+.fld small.err { color: var(--bad); }
+.fld-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.fld-row .fld { margin-top: 0; }
+.fld .seg { align-self: flex-start; }
+.dt-top { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 18px; align-items: start; }
+.dt-info { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.dt-hash { word-break: break-all; }
+.dt-cache { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 4px; }
+.dt-cache .map-cap { display: flex; justify-content: space-between; gap: 8px; }
+.dt-files { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 30; max-width: calc(100vw - 32px); transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; background: var(--panel3); border: 1px solid var(--line2); box-shadow: var(--shadow); font-size: 13.5px; display: none; }
+.toast.on { display: block; animation: pop .16s ease-out; }
+.toast.err { border-color: var(--bad); color: var(--bad); }
 .selbar { position: sticky; top: 8px; z-index: 5; display: none; margin: 0 2px 10px; padding: 8px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--accent); box-shadow: var(--shadow); }
 .selbar.on { display: flex; }
 .selbar:not(.on) { display: none; }
 .selbar b { font-variant-numeric: tabular-nums; }
 .ip-blocked { color: var(--bad); font-size: 12px; }
-.tcard.active { border-color: rgba(60,207,116,.35); }
-.tposter { width: 78px; height: 112px; border-radius: 10px; background: linear-gradient(140deg, var(--accent), var(--accent2)); overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; color: rgba(255,255,255,.92); font-size: 30px; font-weight: 700; }
-.tposter img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.tbody { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
 .ttitle { font-weight: 600; font-size: 15px; line-height: 1.3; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .tmeta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
 .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--panel2); color: var(--muted); }
@@ -110,7 +178,6 @@ header.open #info { display: block; }
 .tstats .muted { font-size: 12px; }
 .bar.thin { height: 6px; }
 .tactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
-.tfiles { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 10px; }
 .flist { list-style: none; margin: 6px 0 0; padding: 0; }
 .flist li { display: grid; grid-template-columns: 28px 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .flist li:last-child { border-bottom: 0; }
@@ -127,9 +194,9 @@ section.on { display: block; animation: fade .18s ease-out; }
 .card h2 { font-size: 15px; margin: 0 0 10px; font-weight: 600; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .grow { flex: 1 1 200px; min-width: 0; }
-input, select, button.btn, a.btn { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; transition: border-color .15s, background .15s; }
-input::placeholder { color: var(--muted); }
-input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+input, select, textarea, button.btn, a.btn { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; transition: border-color .15s, background .15s; }
+input::placeholder, textarea::placeholder { color: var(--muted); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.btn, a.btn { cursor: pointer; font-weight: 500; display: inline-block; text-decoration: none; }
 button.btn:hover, a.btn:hover { border-color: var(--accent); text-decoration: none; }
@@ -340,10 +407,19 @@ details.diag summary .muted { font-size: 12.5px; }
   button.btn.small, a.btn.small { font-size: 14px; min-height: 36px; padding: 4px 12px; }
   input[type=checkbox] { min-height: 0; width: 20px; height: 20px; vertical-align: -4px; }
   .row > .grow { flex-basis: 100%; }
-  .tgrid { grid-template-columns: 1fr; gap: 10px; }
-  .tcard { grid-template-columns: 64px 1fr; gap: 12px; padding: 12px; }
-  .tposter { width: 64px; height: 92px; font-size: 24px; }
+  .tgrid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 14px 10px; }
+  .tinfo .ttitle { font-size: 13px; }
+  .tm3 { font-size: 11.5px; }
+  .ibtn { width: 34px; height: 34px; }
+  .ibtn.play { width: 40px; height: 40px; }
   .tactions .btn { flex: 1 1 auto; text-align: center; }
+  .modal { padding: 0; align-items: stretch; }
+  .dialog, .dialog.wide { max-width: none; max-height: none; border-radius: 0; border: 0; }
+  .add-grid { grid-template-columns: 1fr; gap: 12px; }
+  .add-pv-box { width: 110px; margin: 0 auto; }
+  .fld-row { grid-template-columns: 1fr; }
+  .dt-top { grid-template-columns: 96px minmax(0, 1fr); gap: 12px; }
+  .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
   .flist li { grid-template-columns: 22px 1fr; }
   .flist .facts { grid-column: 2; }
   .flist .facts .btn { flex: 1; text-align: center; }
@@ -409,15 +485,8 @@ details.diag summary .muted { font-size: 12.5px; }
 <main>
   <!-- ==================== Торренты ==================== -->
   <section id="tab-torrents" class="on">
-    <div class="card">
-      <form id="add-form" class="row">
-        <input id="add-link" class="grow" placeholder="magnet:, хэш или ссылка на .torrent" autocomplete="off">
-        <label class="muted"><input type="checkbox" id="add-save"> в базу</label>
-        <button class="btn primary" type="submit">Добавить</button>
-      </form>
-      <div id="add-msg" class="muted" style="margin-top:6px"></div>
-    </div>
-    <div class="row between" style="margin:2px 2px 10px">
+    <div class="row between" style="margin:2px 2px 14px">
+      <button class="btn primary" type="button" id="add-open">+ Добавить торрент</button>
       <input id="list-filter" class="grow" placeholder="Поиск по названию" autocomplete="off" type="search">
       <select id="list-owner" title="Чьи торренты показывать"><option value="">Все пользователи</option></select>
       <label class="muted" title="Выбрать все показанные торренты (Shift+клик по флажку — диапазон)"><input type="checkbox" id="sel-all"> выбрать все</label>
@@ -600,6 +669,51 @@ details.diag summary .muted { font-size: 12.5px; }
     </div>
   </section>
 </main>
+
+<!-- ==================== Окно: добавить торрент ==================== -->
+<div class="modal" id="add-modal">
+  <form class="dialog" id="add-form" autocomplete="off">
+    <div class="dlg-head"><h2>Добавить торрент</h2><button class="x-btn" type="button" data-close="add-modal" title="Закрыть (Esc)">×</button></div>
+    <div class="dlg-body add-grid">
+      <div class="add-pv-box">
+        <div class="pv"><div class="pimg" id="add-pv">+</div></div>
+        <div class="pv-note" id="add-pv-note">Постер появится здесь</div>
+      </div>
+      <div>
+        <label class="fld"><span>Ссылка</span>
+          <textarea id="add-link" rows="2" placeholder="magnet:?xt=urn:btih:…, хэш или ссылка на .torrent" spellcheck="false"></textarea>
+          <small id="add-link-hint">magnet-ссылка, info-хэш (40 знаков) или адрес .torrent-файла</small></label>
+        <label class="fld"><span>Название</span><input id="add-title" placeholder="Берётся из magnet-ссылки или из метаданных"></label>
+        <label class="fld"><span>Постер — ссылка на картинку</span><input id="add-poster" type="url" placeholder="https://image.tmdb.org/t/p/w500/…" spellcheck="false"></label>
+        <div class="fld"><span>Тип</span>
+          <div class="seg" id="add-type"><button type="button" data-v="movie">Фильм</button><button type="button" data-v="tv">Сериал</button></div></div>
+        <div class="fld-row">
+          <label class="fld"><span>TMDB ID</span><input id="add-tmdb" inputmode="numeric" placeholder="603 или ссылка на themoviedb.org"></label>
+          <label class="fld" id="add-seasons-box"><span>Сезоны</span><input id="add-seasons" placeholder="1, 2, 4–6"></label>
+        </div>
+        <label class="fld" id="add-user-box"><span>Кому добавить</span><select id="add-user"></select>
+          <small id="add-user-note" style="display:none">Торрент появится в списке этого пользователя и сохранится в базе</small></label>
+        <label class="switch-row" id="add-save-box"><input type="checkbox" id="add-save" checked><span><b>Сохранить в базу</b>
+          <small>Без этого торрент виден, пока открыт, и пропадёт после закрытия</small></span></label>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <span class="grow" id="add-msg"></span>
+      <button class="btn" type="button" data-close="add-modal">Отмена</button>
+      <button class="btn primary" type="submit" id="add-submit">Добавить</button>
+    </div>
+  </form>
+</div>
+
+<!-- ==================== Окно: подробности торрента ==================== -->
+<div class="modal" id="dt-modal">
+  <div class="dialog wide">
+    <div class="dlg-head"><h2 id="dt-title"></h2><button class="x-btn" type="button" data-close="dt-modal" title="Закрыть (Esc)">×</button></div>
+    <div class="dlg-body" id="dt-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
 <div id="tip"></div>
 
 <script>
@@ -768,7 +882,6 @@ details.diag summary .muted { font-size: 12.5px; }
 
   // ==================== торренты ====================
   var torrents = [];
-  var openFiles = {};   // hash → раскрыт список файлов
   var cacheMb = 64;     // кэш на торрент (из /version) — для полоски в карточке
   var listFilter = '';
   var selected = {};      // hash → выбран (массовое удаление)
@@ -850,30 +963,44 @@ details.diag summary .muted { font-size: 12.5px; }
     return html;
   }
 
+  // Значки кнопок на постере
+  var ICONS = {
+    play: '<svg class="i" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor" stroke="none"/></svg>',
+    cache: '<svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><path d="M14 17h6M17 14v6"/></svg>',
+    drop: '<svg class="i" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    rem: '<svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></svg>'
+  };
+  var CATEGORY_NAMES = { movie: 'Фильм', tv: 'Сериал', music: 'Музыка', other: 'Другое' };
+  var STAT_CHIP = ['info', 'info', 'warn', 'ok', '', ''];
+  var STAT_SHORT = ['Добавлен', 'Метаданные', 'Предзагрузка', 'Работает', 'Закрыт', 'В базе'];
+
+  // Самый большой файл — его открывает кнопка ▶ на постере
+  function mainFile(t) {
+    var files = filesOf(t), best = null;
+    for (var i = 0; i < files.length; i++) if (!best || (+files[i].length || 0) > (+best.length || 0)) best = files[i];
+    return best;
+  }
+  function playUrl(t, f) { return '/stream/' + encodeURIComponent(baseName(f.path)) + '?link=' + t.hash + '&index=' + f.id + '&play'; }
+
   // Части карточки, которые меняются раз в секунду. Карточка целиком
-  // пересобирается только при смене состава (торренты, раскрытые файлы):
-  // замена всего списка раз в секунду съедала клики
+  // пересобирается только при смене состава: замена всего списка раз в
+  // секунду съедала клики
   function cardParts(t) {
-    var active = isActive(t), files = filesOf(t);
-    var stats, bar = '';
-    if (active) {
-      stats = '<span>↓ ' + speed(t.download_speed) + '</span><span class="muted">↑ ' + speed(t.upload_speed) + '</span>' +
-        '<span>пиры ' + (t.active_peers || 0) + ' / ' + (t.total_peers || 0) + '</span><span class="muted">сидов ' + (t.connected_seeders || 0) + '</span>';
-      var cache = t.preloaded_bytes || 0, cap = cacheMb * 1048576;
-      bar = '<div class="bar thin" title="Кэш: ' + bytes(cache) + ' из ' + bytes(cap) + '"><i style="width:' + pct(cache, cap) + '%"></i></div>';
-    } else {
-      stats = '<span class="muted">не открыт · откроется при просмотре</span>';
-    }
-    var actions = '<button class="btn small" data-act="files">' + (openFiles[t.hash] ? 'Скрыть файлы' : 'Файлы' + (files.length ? ' (' + files.length + ')' : '')) + '</button>' +
-      (active ? '<button class="btn small" data-act="cache">Кэш</button><button class="btn small" data-act="drop" title="Закрыть торрент, кэш освободится">Закрыть</button>' : '') +
-      '<button class="btn small danger" data-act="rem">Удалить</button>';
+    var active = isActive(t), f = mainFile(t);
+    var cache = t.preloaded_bytes || 0, cap = cacheMb * 1048576;
+    var fourth = active ? 'кэш <b>' + bytes(cache) + '</b>' :
+      t.seasons && t.seasons.length ? (t.seasons.length > 1 ? 'сезоны ' : 'сезон ') + esc(seasonsText(t.seasons)) : 'не открыт';
     return {
-      status: '<span class="pill ' + (STAT_CLASS[t.stat] || '') + '">' + esc(statusOf(t)) + '</span>' +
-        (t.torrent_size ? '<span>' + bytes(t.torrent_size) + '</span>' : '') +
-        (t.tmdb_id ? '<span title="id в TMDB (из TorrStream)">TMDB ' + esc(t.tmdb_id) + '</span>' : '') +
-        (t.seasons && t.seasons.length ? '<span>' + (t.seasons.length > 1 ? 'сезоны ' : 'сезон ') + esc(seasonsText(t.seasons)) + '</span>' : '') +
-        (active && t.preloaded_bytes ? '<span>кэш ' + bytes(t.preloaded_bytes) + '</span>' : ''),
-      stats: stats, bar: bar, actions: actions
+      chip: '<span class="chip st ' + (STAT_CHIP[t.stat] || '') + '" title="' + esc(statusOf(t)) + '">' + esc(STAT_SHORT[t.stat] || statusOf(t)) + '</span>',
+      stats: '<span title="Размер">' + (t.torrent_size ? bytes(t.torrent_size) : '—') + '</span>' +
+        '<span title="Загрузка">↓ ' + (active ? '<b>' + speed(t.download_speed) + '</b>' : '—') + '</span>' +
+        '<span title="Пиры: подключено / известно · сидов">' + (active ? 'пиры ' + (t.active_peers || 0) + '/' + (t.total_peers || 0) + (t.connected_seeders ? ' · ↑' + t.connected_seeders : '') : 'пиры —') + '</span>' +
+        '<span>' + fourth + '</span>',
+      bar: active ? '<i style="width:' + pct(cache, cap) + '%" title="Кэш: ' + bytes(cache) + ' из ' + bytes(cap) + '"></i>' : '',
+      acts: (f ? '<a class="ibtn play" data-act="open" href="' + esc(playUrl(t, f)) + '" target="_blank" title="Открыть «' + esc(baseName(f.path)) + '»">' + ICONS.play + '</a>' : '') +
+        (active ? '<button class="ibtn" type="button" data-act="cache" title="Кэш и читатели">' + ICONS.cache + '</button>' +
+          '<button class="ibtn" type="button" data-act="drop" title="Закрыть торрент, кэш освободится">' + ICONS.drop + '</button>' : '') +
+        '<button class="ibtn danger" type="button" data-act="rem" title="Удалить у всех">' + ICONS.rem + '</button>'
     };
   }
 
@@ -882,23 +1009,27 @@ details.diag summary .muted { font-size: 12.5px; }
     var letter = esc(title.replace(/^[^0-9A-Za-zА-Яа-яЁё]+/, '').charAt(0).toUpperCase() || '?');
     if (!t.poster) return letter;
     // Не загрузилась — буква вместо картинки
-    return '<img src="' + esc(t.poster) + '" alt="" onerror="this.parentNode.innerHTML=\'' + letter + '\'">';
+    return '<img src="' + esc(t.poster) + '" alt="" loading="lazy" onerror="this.parentNode.innerHTML=\'' + letter + '\'">';
   }
 
   function cardHtml(t) {
-    var p = cardParts(t);
+    var p = cardParts(t), title = t.title || t.name || t.hash;
     return '<article class="tcard' + (isActive(t) ? ' active' : '') + (selected[t.hash] ? ' sel' : '') + '" data-hash="' + esc(t.hash) + '">' +
-      '<label class="tsel" title="Выбрать (Shift — диапазон)"><input type="checkbox" data-act="sel"' + (selected[t.hash] ? ' checked' : '') + '></label>' +
-      '<div class="tposter" data-act="files">' + posterHtml(t) + '</div>' +
-      '<div class="tbody">' +
-        '<div class="ttitle" data-act="files" title="' + esc(t.title || t.name || t.hash) + '">' + esc(t.title || t.name || t.hash) + '</div>' +
-        '<div class="tmeta" data-part="status">' + p.status + '</div>' +
-        '<div class="owners" title="У кого в списке">' + ownersHtml(t) + '</div>' +
-        '<div class="tstats" data-part="stats">' + p.stats + '</div>' +
-        '<div data-part="bar">' + p.bar + '</div>' +
-        '<div class="tactions" data-part="actions">' + p.actions + '</div>' +
+      '<div class="tpw">' +
+        '<div class="tposter" data-act="details" title="Подробнее, файлы">' +
+          '<div class="pimg">' + posterHtml(t) + '</div>' +
+          '<div class="ttop"><span data-part="chip">' + p.chip + '</span>' +
+            (t.category ? '<span class="chip cat">' + esc(CATEGORY_NAMES[t.category] || t.category) + '</span>' : '') + '</div>' +
+          '<div class="tover" data-part="acts">' + p.acts + '</div>' +
+          '<div class="tcache" data-part="bar">' + p.bar + '</div>' +
+        '</div>' +
+        '<label class="tsel" title="Выбрать (Shift — диапазон)"><input type="checkbox" data-act="sel"' + (selected[t.hash] ? ' checked' : '') + '></label>' +
       '</div>' +
-      (openFiles[t.hash] ? '<div class="tfiles">' + filesHtml(t) + '</div>' : '') +
+      '<div class="tinfo">' +
+        '<div class="ttitle" data-act="details" title="' + esc(title) + '">' + esc(title) + '</div>' +
+        '<div class="tm3" data-part="stats">' + p.stats + '</div>' +
+        '<div class="owners" title="У кого в списке">' + ownersHtml(t) + '</div>' +
+      '</div>' +
       '</article>';
   }
 
@@ -906,14 +1037,15 @@ details.diag summary .muted { font-size: 12.5px; }
   function renderTorrents() {
     var box = $('tlist'), list = visibleTorrents();
     updateSelBar(list);
+    renderDetails();
     if (!list.length) {
       torrentsLayout = '';
-      box.innerHTML = '<div class="empty">' + (torrents.length ? 'Ничего не нашлось' : 'Торрентов нет — добавьте magnet выше или начните просмотр в TorrStream') + '</div>';
+      box.innerHTML = '<div class="empty">' + (torrents.length ? 'Ничего не нашлось' : 'Торрентов нет — нажмите «Добавить торрент» или начните просмотр в TorrStream') + '</div>';
       return;
     }
     var layout = [];
     for (var i = 0; i < list.length; i++)
-      layout.push(list[i].hash + (isActive(list[i]) ? 'a' : '') + (openFiles[list[i].hash] ? '+' + filesOf(list[i]).length : '') + '|' + (list[i].poster || '') + '|' + (list[i].owners || []).join(' '));
+      layout.push(list[i].hash + (isActive(list[i]) ? 'a' : '') + '|' + (list[i].title || '') + '|' + (list[i].category || '') + '|' + (list[i].poster || '') + '|' + (list[i].owners || []).join(' '));
     layout = layout.join(',');
     if (layout !== torrentsLayout) {
       torrentsLayout = layout;
@@ -999,17 +1131,19 @@ details.diag summary .muted { font-size: 12.5px; }
 
   $('list-filter').oninput = function () { listFilter = this.value.trim(); torrentsLayout = ''; renderTorrents(); };
 
-  $('tlist').onclick = function (ev) {
+  // Клики по карточкам и по окну подробностей (у него data-hash на самом окне)
+  function torrentClick(ev) {
     var el = ev.target;
     while (el && el !== this && !el.getAttribute('data-act')) el = el.parentNode;
     if (!el || el === this) return;
-    // Флажок выбора переключается сам: preventDefault вернул бы его назад
-    if (el.getAttribute('data-act') !== 'sel') ev.preventDefault();
+    var act = el.getAttribute('data-act');
+    // Ссылка ▶ открывается сама; флажок выбора переключается сам: preventDefault вернул бы его назад
+    if (act === 'open') return;
+    if (act !== 'sel') ev.preventDefault();
     var card = el;
     while (card && card !== this && !card.getAttribute('data-hash')) card = card.parentNode;
-    var hash = card && card !== this ? card.getAttribute('data-hash') : null;
+    var hash = card ? card.getAttribute('data-hash') : null;
     if (!hash) return;
-    var act = el.getAttribute('data-act');
     if (act === 'sel') {
       var on = el.checked;
       if (ev.shiftKey && lastSelHash && lastSelHash !== hash) {
@@ -1022,15 +1156,14 @@ details.diag summary .muted { font-size: 12.5px; }
       updateSelBar();
       return;
     }
-    if (act === 'files') { openFiles[hash] = !openFiles[hash]; renderTorrents(); }
-    else if (act === 'cache') { cacheHash = hash; fillCacheSelect(); showTab('cache', hash); }
+    if (act === 'details') openDetails(hash);
+    else if (act === 'cache') { closeModal('dt-modal'); cacheHash = hash; fillCacheSelect(); showTab('cache', hash); }
     else if (act === 'drop') post('/torrents', { action: 'drop', hash: hash }, function () { loadTorrents(); });
     else if (act === 'rem') {
       // Из веб-интерфейса — у всех пользователей сразу
-      var t = null;
-      for (var i = 0; i < torrents.length; i++) if (torrents[i].hash === hash) t = torrents[i];
+      var t = torrentBy(hash);
       var o = t && t.owners && t.owners.length ? ' Он есть у: ' + t.owners.join(', ') + '.' : '';
-      if (confirm('Удалить торрент у всех пользователей и из базы сервера?' + o)) post('/api/torrents', { action: 'remove', hash: hash }, function () { loadTorrents(); });
+      if (confirm('Удалить торрент у всех пользователей и из базы сервера?' + o)) post('/api/torrents', { action: 'remove', hash: hash }, function () { closeModal('dt-modal'); loadTorrents(); });
     }
     else if (act === 'preload') {
       el.textContent = 'Идёт…';
@@ -1040,19 +1173,261 @@ details.diag summary .muted { font-size: 12.5px; }
         el.disabled = false;
       });
     }
+  }
+  $('tlist').onclick = torrentClick;
+  $('dt-body').onclick = torrentClick;
+
+  function torrentBy(hash) {
+    for (var i = 0; i < torrents.length; i++) if (torrents[i].hash === hash) return torrents[i];
+    return null;
+  }
+
+  // ==================== окна ====================
+  function openModal(id) { $(id).className = 'modal on'; document.body.style.overflow = 'hidden'; }
+  function closeModal(id) {
+    $(id).className = 'modal';
+    if (id === 'dt-modal') { dtHash = null; dtCache = null; }
+    if (!$('add-modal').className.match(/\bon\b/) && !$('dt-modal').className.match(/\bon\b/)) document.body.style.overflow = '';
+  }
+  // Крестик, «Отмена» и клик мимо окна закрывают его; Esc — верхнее открытое
+  document.addEventListener('click', function (ev) {
+    var el = ev.target;
+    if (el && el.className === 'modal on') { closeModal(el.id); return; }
+    var id = el && el.getAttribute && el.getAttribute('data-close');
+    if (id) closeModal(id);
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape' && ev.keyCode !== 27) return;
+    if ($('add-modal').className === 'modal on') closeModal('add-modal');
+    else if ($('dt-modal').className === 'modal on') closeModal('dt-modal');
+  });
+  var toastTimer = null;
+  function toast(text, isErr) {
+    var t = $('toast');
+    t.textContent = text;
+    t.className = 'toast on' + (isErr ? ' err' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, 4000);
+  }
+
+  // ==================== окно «Добавить торрент» ====================
+  var addType = '', addTitleTouched = false;
+
+  // Info-хэш из magnet (hex или base32) или голого хэша — для «уже есть»
+  function linkHash(s) {
+    var m = /urn:btih:([0-9a-f]{40}|[a-z2-7]{32})/i.exec(s) || /^([0-9a-f]{40})$/i.exec(s);
+    if (!m) return '';
+    var h = m[1];
+    if (h.length === 40) return h.toLowerCase();
+    var abc = 'abcdefghijklmnopqrstuvwxyz234567', bits = '', out = '';
+    h = h.toLowerCase();
+    for (var i = 0; i < h.length; i++) { var v = abc.indexOf(h.charAt(i)); bits += ('00000' + v.toString(2)).slice(-5); }
+    for (var j = 0; j + 4 <= bits.length; j += 4) out += parseInt(bits.substr(j, 4), 2).toString(16);
+    return out;
+  }
+  // Название из dn= magnet-ссылки
+  function linkTitle(s) {
+    var m = /[?&]dn=([^&]+)/i.exec(s);
+    if (!m) return '';
+    try { return decodeURIComponent(m[1].replace(/\+/g, ' ')).trim(); } catch (e) { return ''; }
+  }
+  // «1, 2, 4–6» → [1, 2, 4, 5, 6]; null — ошибка в записи
+  function parseSeasons(s) {
+    var out = [], parts = s.split(/[,;\s]+/);
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (!p) continue;
+      var m = /^(\d{1,3})(?:[-–—](\d{1,3}))?$/.exec(p);
+      if (!m) return null;
+      var a = +m[1], b = m[2] ? +m[2] : a;
+      if (b < a || b - a > 100) return null;
+      for (var n = a; n <= b; n++) if (out.indexOf(n) < 0) out.push(n);
+    }
+    return out.sort(function (x, y) { return x - y; });
+  }
+
+  function setAddType(v) {
+    addType = v;
+    var b = $('add-type').getElementsByTagName('button');
+    for (var i = 0; i < b.length; i++) b[i].className = b[i].getAttribute('data-v') === v ? 'on' : '';
+    $('add-seasons-box').style.visibility = v === 'tv' ? '' : 'hidden';
+  }
+  // Повторный клик по выбранному типу снимает его
+  $('add-type').onclick = function (ev) {
+    var v = ev.target && ev.target.getAttribute('data-v');
+    if (v) setAddType(addType === v ? '' : v);
+  };
+
+  function addPreview() {
+    var url = $('add-poster').value.trim(), title = $('add-title').value.trim() || linkTitle($('add-link').value);
+    var letter = esc((title.replace(/^[^0-9A-Za-zА-Яа-яЁё]+/, '').charAt(0) || '+').toUpperCase());
+    var box = $('add-pv');
+    if (!url) { box.innerHTML = letter; $('add-pv-note').textContent = 'Постер появится здесь'; return; }
+    if (box.getAttribute('data-src') === url && box.getElementsByTagName('img').length) return;
+    box.setAttribute('data-src', url);
+    $('add-pv-note').textContent = 'Загрузка…';
+    var img = new Image();
+    img.onload = function () { if (box.getAttribute('data-src') === url) $('add-pv-note').textContent = img.naturalWidth + '×' + img.naturalHeight; };
+    img.onerror = function () { if (box.getAttribute('data-src') !== url) return; box.innerHTML = letter; $('add-pv-note').innerHTML = '<span class="err-text">Картинка не загрузилась</span>'; };
+    img.src = url;
+    img.alt = '';
+    box.innerHTML = '';
+    box.appendChild(img);
+  }
+
+  function addLinkCheck() {
+    var link = $('add-link').value.trim(), hint = $('add-link-hint'), h = linkHash(link);
+    if (!addTitleTouched) $('add-title').value = linkTitle(link);
+    var have = h && torrentBy(h);
+    if (have) {
+      hint.className = 'warn';
+      hint.textContent = 'Уже есть на сервере: «' + (have.title || have.name || h) + '»' + ($('add-user').value ? ' — добавится в список пользователя' : '');
+    } else {
+      hint.className = '';
+      hint.textContent = 'magnet-ссылка, info-хэш (40 знаков) или адрес .torrent-файла';
+    }
+    addPreview();
+  }
+  $('add-link').oninput = addLinkCheck;
+  $('add-title').oninput = function () { addTitleTouched = this.value.trim() !== ''; addPreview(); };
+  $('add-poster').oninput = addPreview;
+  // Ссылка на themoviedb.org — сразу id и тип
+  $('add-tmdb').oninput = function () {
+    var m = /themoviedb\.org\/(movie|tv)\/(\d+)/i.exec(this.value);
+    if (m) { this.value = m[2]; setAddType(m[1].toLowerCase()); }
+  };
+  $('add-user').onchange = function () {
+    $('add-save-box').style.display = this.value ? 'none' : '';
+    $('add-user-note').style.display = this.value ? '' : 'none';
+    addLinkCheck();
+  };
+
+  // Кому добавить — список пользователей (без служебного admin); нет учёток — поля нет
+  function fillAddUsers() {
+    $('add-user-box').style.display = 'none';
+    request('GET', '/api/users', null, function (err, list) {
+      if (err || !list || !list.length) return;
+      var html = '<option value="">Себе (в свой список)</option>', n = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].role === 'admin') continue;
+        html += '<option value="' + esc(list[i].login) + '">' + esc(list[i].login) + (list[i].note ? ' — ' + esc(list[i].note) : '') + '</option>';
+        n++;
+      }
+      if (!n) return;
+      var keep = $('add-user').value;
+      $('add-user').innerHTML = html;
+      $('add-user').value = keep;
+      $('add-user-box').style.display = '';
+    });
+  }
+
+  $('add-open').onclick = function () {
+    $('add-form').reset();
+    addTitleTouched = false;
+    setAddType('');
+    $('add-user').innerHTML = '<option value="">Себе (в свой список)</option>';
+    $('add-save-box').style.display = '';
+    $('add-user-note').style.display = 'none';
+    $('add-msg').textContent = '';
+    $('add-pv').removeAttribute('data-src');
+    addLinkCheck();
+    fillAddUsers();
+    openModal('add-modal');
+    setTimeout(function () { $('add-link').focus(); }, 30);
   };
 
   $('add-form').onsubmit = function (ev) {
     ev.preventDefault();
-    var link = $('add-link').value.trim();
-    if (!link) return;
-    $('add-msg').textContent = 'Добавляю…';
-    post('/torrents', { action: 'add', link: link, save_to_db: $('add-save').checked }, function (err, t) {
-      $('add-msg').innerHTML = err ? '<span class="err-text">' + esc(err) + '</span>' : 'Добавлен: ' + esc((t && (t.title || t.hash)) || '');
-      if (!err) $('add-link').value = '';
+    var link = $('add-link').value.trim(), msg = $('add-msg');
+    function fail(text, field) { msg.innerHTML = '<span class="err-text">' + esc(text) + '</span>'; if (field) $(field).focus(); }
+    if (!link) return fail('Вставьте magnet-ссылку, хэш или ссылку на .torrent', 'add-link');
+    var tmdb = $('add-tmdb').value.trim();
+    if (tmdb && !/^\d+$/.test(tmdb)) return fail('TMDB ID — число, например 603', 'add-tmdb');
+    if (tmdb && !addType) return fail('Укажите тип — фильм или сериал: без него id TMDB не найти');
+    var seasons = addType === 'tv' ? parseSeasons($('add-seasons').value.trim()) : [];
+    if (seasons === null) return fail('Сезоны — числа через запятую, диапазон через дефис: 1, 2, 4–6', 'add-seasons');
+    var user = $('add-user').value;
+    var body = { action: 'add', link: link, save_to_db: user ? true : $('add-save').checked };
+    var title = $('add-title').value.trim(), poster = $('add-poster').value.trim();
+    if (title) body.title = title;
+    if (poster) body.poster = poster;
+    if (addType) body.category = addType;
+    if (tmdb) body.tmdb_id = +tmdb;
+    if (seasons.length) body.seasons = seasons;
+    if (user) body.user = user;
+    var btn = $('add-submit');
+    btn.disabled = true;
+    msg.textContent = 'Добавляю… метаданные могут прийти не сразу';
+    post('/torrents', body, function (err, t) {
+      btn.disabled = false;
+      if (err) return fail(err);
+      closeModal('add-modal');
+      toast('Добавлен' + (user ? ' пользователю ' + user : '') + ': ' + ((t && (t.title || t.name || t.hash)) || ''));
       loadTorrents();
     });
   };
+
+  // ==================== окно подробностей торрента ====================
+  // Каркас строится один раз (файлы, постер), раз в секунду — только части
+  var dtHash = null, dtCache = null, dtBusy = false, dtSkel = '';
+  function openDetails(hash) {
+    dtHash = hash; dtCache = null; dtSkel = '';
+    renderDetails();
+    openModal('dt-modal');
+    loadDtCache();
+  }
+  function renderDetails() {
+    if (!dtHash) return;
+    var t = torrentBy(dtHash);
+    if (!t) { closeModal('dt-modal'); return; }
+    var title = t.title || t.name || t.hash, files = filesOf(t), active = isActive(t);
+    var skel = t.hash + '|' + files.length + '|' + (t.poster || '') + '|' + title;
+    if (dtSkel !== skel) {
+      dtSkel = skel;
+      $('dt-title').textContent = title;
+      $('dt-title').title = title;
+      $('dt-body').setAttribute('data-hash', t.hash);
+      $('dt-body').innerHTML =
+        '<div class="dt-top"><div class="pv"><div class="pimg">' + posterHtml(t) + '</div></div>' +
+        '<div class="dt-info"><div class="tmeta" id="dt-chips"></div><div class="owners" id="dt-owners"></div>' +
+          '<div class="tstats" id="dt-stats"></div><div class="mono muted dt-hash">' + esc(t.hash) + '</div>' +
+          '<div class="tactions" id="dt-acts"></div></div></div>' +
+        '<div class="dt-cache" id="dt-cache-box"><div class="map-cap"><span id="dt-cache-cap">Кэш</span><a href="#" data-act="cache">Кэш и читатели →</a></div>' +
+          '<canvas id="dt-snake"></canvas></div>' +
+        '<div class="dt-files">' + filesHtml(t) + '</div>';
+    }
+    setHtml('dt-chips', '<span class="pill ' + (STAT_CLASS[t.stat] || '') + '">' + esc(statusOf(t)) + '</span>' +
+      (t.category ? '<span class="pill">' + esc(CATEGORY_NAMES[t.category] || t.category) + '</span>' : '') +
+      (t.torrent_size ? '<span>' + bytes(t.torrent_size) + '</span>' : '') +
+      (t.tmdb_id ? '<span>TMDB ' + esc(t.tmdb_id) + '</span>' : '') +
+      (t.seasons && t.seasons.length ? '<span>' + (t.seasons.length > 1 ? 'сезоны ' : 'сезон ') + esc(seasonsText(t.seasons)) + '</span>' : ''));
+    setHtml('dt-owners', ownersHtml(t));
+    setHtml('dt-stats', active ?
+      '<span>↓ ' + speed(t.download_speed) + '</span><span class="muted">↑ ' + speed(t.upload_speed) + '</span>' +
+      '<span>пиры ' + (t.active_peers || 0) + ' / ' + (t.total_peers || 0) + '</span><span class="muted">сидов ' + (t.connected_seeders || 0) + '</span>' :
+      '<span class="muted">не открыт · откроется при просмотре</span>');
+    setHtml('dt-acts', (active ? '<button class="btn small" data-act="cache">Кэш и читатели</button><button class="btn small" data-act="drop" title="Закрыть торрент, кэш освободится">Закрыть</button>' : '') +
+      '<button class="btn small danger" data-act="rem">Удалить</button>');
+    $('dt-cache-box').style.display = active ? '' : 'none';
+    if (active && dtCache && dtCache.Hash === t.hash) drawDtSnake();
+  }
+  function loadDtCache() {
+    var t = dtHash && torrentBy(dtHash);
+    if (!t || !isActive(t) || dtBusy) return;
+    dtBusy = true;
+    post('/cache', { action: 'get', hash: dtHash }, function (err, c) {
+      dtBusy = false;
+      if (err || !c || !c.Hash || c.Hash !== dtHash) return;
+      dtCache = c;
+      drawDtSnake();
+    });
+  }
+  function drawDtSnake() {
+    var cv = $('dt-snake'), c = dtCache;
+    if (!cv || !c || !c.PiecesCount) return;
+    var g = drawSnake(cv, c, isPhone() ? 14 : 16, 3, isPhone() ? 6 : 5);
+    $('dt-cache-cap').textContent = 'Кэш ' + bytes(c.Filled) + ' из ' + bytes(c.Capacity) + ' · куски ' + g.from + '–' + g.to + ' из ' + c.PiecesCount;
+  }
 
   // ==================== кэш ====================
   var cacheHash = null, cacheData = null, cacheBusy = false, peersTick = 0, lastPeers = null;
@@ -1302,10 +1677,10 @@ details.diag summary .muted { font-size: 12.5px; }
     return rs[0] || null;
   }
   // Цвета карты — из CSS-переменных темы (светлая/тёмная), перечитываются при каждой отрисовке
-  var COLORS = { empty: '#232835', part: '#e0a93a', ok: '#3ccf74', win: '#1d3557', reader: '#ff5d5d' };
+  var COLORS = { empty: '#232835', part: '#e0a93a', ok: '#3ccf74', win: '#1d3557', win2: '#2f5c96', line: '#323848', reader: '#ff5d5d', text: '#e8eaf0' };
   function themeColors() {
     if (!window.getComputedStyle) return;
-    var cs = getComputedStyle(document.documentElement), map = { empty: '--empty', part: '--part', ok: '--ok', win: '--win', reader: '--bad' };
+    var cs = getComputedStyle(document.documentElement), map = { empty: '--empty', part: '--part', ok: '--ok', win: '--win', win2: '--win2', line: '--line2', reader: '--bad', text: '--text' };
     for (var k in map) { var v = cs.getPropertyValue(map[k]).trim(); if (v) COLORS[k] = v; }
   }
 
@@ -1336,37 +1711,79 @@ details.diag summary .muted { font-size: 12.5px; }
     }
   }
 
-  // Полоса вокруг читателя: что держим позади и окно вперёд, крупно. На телефоне
-  // вместо неё и общей карты — небольшая сетка: немного прочитанного, позиция
-  // (рамка) и окно вперёд, ячейки по 14 px, не больше 8 строк
+  // Змейка, как в TorrCrab: куски клетками вокруг позиции главного читателя —
+  // строка прочитанного позади, дальше окно вперёд, сколько влезет строк.
+  // Клетка заливается снизу вверх по доле скачанного (готов — зелёный,
+  // качается — оранжевый), подложка окна — синяя, рамка — позиция читателя
+  // (у «паузы» — пунктиром). Цвета наши, из CSS-переменных
+  function readerAt(c, id) {
+    var rs = c.Readers || [], found = null;
+    for (var i = 0; i < rs.length; i++) if (rs[i].Reader === id && (!found || readerKind(rs[i]) === 'watch')) found = rs[i];
+    return found;
+  }
+  function snakeCell(ctx, c, id, x, y, s) {
+    var st = pieceState(c, id), win = inWindow(c, id), rd = readerAt(c, id);
+    ctx.fillStyle = win && st.s !== 2 ? COLORS.win : COLORS.empty;
+    ctx.fillRect(x, y, s, s);
+    if (st.s === 2) { ctx.fillStyle = COLORS.ok; ctx.fillRect(x, y, s, s); }
+    else if (st.s === 1 && st.frac > 0) {
+      var fh = Math.max(2, Math.round(s * st.frac));
+      ctx.fillStyle = COLORS.part;
+      ctx.fillRect(x, y + s - fh, s, fh);
+    }
+    if (rd) {
+      var lw = Math.max(2, Math.min(4, s * 0.16));
+      if (readerKind(rd) === 'ghost') {
+        ctx.globalAlpha = 0.6;
+        if (ctx.setLineDash) ctx.setLineDash([lw * 1.5, lw]);
+        ctx.lineWidth = lw * 0.8; ctx.strokeStyle = COLORS.text;
+        ctx.strokeRect(x + lw / 2, y + lw / 2, s - lw, s - lw);
+        if (ctx.setLineDash) ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.lineWidth = lw * 1.7; ctx.strokeStyle = 'rgba(255,255,255,.5)';
+        ctx.strokeRect(x + lw * 0.85, y + lw * 0.85, s - lw * 1.7, s - lw * 1.7);
+        ctx.lineWidth = lw; ctx.strokeStyle = COLORS.reader;
+        ctx.strokeRect(x + lw / 2, y + lw / 2, s - lw, s - lw);
+      }
+      return;
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = st.s === 2 ? COLORS.ok : st.s === 1 ? COLORS.part : win ? COLORS.win2 : COLORS.line;
+    ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
+  }
+  // Рисует змейку на cv: клетка size, зазор gap, не больше maxRows строк.
+  // Возвращает геометрию для подсказок: from, to, cols, step, x0
+  function drawSnake(cv, c, size, gap, maxRows) {
+    themeColors();
+    var w = cv.clientWidth || cv.parentNode.clientWidth, step = size + gap;
+    var cols = Math.max(4, Math.floor((w + gap) / step)), total = c.PiecesCount || 0;
+    var rows = Math.max(1, Math.min(maxRows, Math.ceil(total / cols))), budget = cols * rows;
+    var r = primaryReader(c), from = 0;
+    if (r) from = Math.max(0, r.Reader - Math.min(c.BehindPieces || 0, cols));
+    else for (var k in c.Pieces) { from = +k; break; }
+    // У конца торрента сетку добираем кусками позади — без пустого хвоста
+    var to = Math.min(total - 1, from + budget - 1);
+    from = Math.max(0, Math.min(from, to - budget + 1));
+    var n = to - from + 1;
+    rows = Math.max(1, Math.ceil(n / cols));
+    var g = setupCanvas(cv, rows * step - gap), x0 = Math.floor((g.w - (cols * step - gap)) / 2);
+    for (var i = 0; i < n; i++) snakeCell(g.ctx, c, from + i, x0 + (i % cols) * step, Math.floor(i / cols) * step, size);
+    return { from: from, to: to, cols: cols, step: step, x0: x0, size: size };
+  }
+
+  // Вкладка «Кэш»: змейка вокруг позиции главного читателя
   var stripRange = null, mapGeom = null;
   function isPhone() { return window.innerWidth <= 700; }
   function drawStrip(c) {
-    themeColors();
     var cv = $('strip'), r = primaryReader(c);
     if (!cv) return;
-    if (!r) { cv.style.display = 'none'; $('strip-title').textContent = isPhone() ? 'Сейчас никто не читает' : ''; stripRange = null; return; }
+    if (!r || !c.PiecesCount) { cv.style.display = 'none'; $('strip-title').textContent = isPhone() ? 'Сейчас никто не читает' : ''; stripRange = null; return; }
     cv.style.display = '';
-    var w = cv.clientWidth || cv.parentNode.clientWidth;
-    if (isPhone()) {
-      var size = 14, cols = Math.max(8, Math.floor(w / size)), cap = cols * 8;
-      var from = Math.max(0, r.Reader - Math.min(c.BehindPieces, cols)), to = Math.min(c.PiecesCount - 1, r.End);
-      if (to - from + 1 > cap) to = from + cap - 1;
-      var n = to - from + 1, ready = 0;
-      for (var id = r.Reader; id <= to; id++) if (pieceState(c, id).s === 2) ready++;
-      stripRange = { from: from, to: to, cols: cols, size: size };
-      $('strip-title').textContent = 'Впереди готово ' + ready + ' из ' + (to - r.Reader + 1) + ' кусков';
-      var gg = setupCanvas(cv, Math.ceil(n / cols) * size);
-      for (var i = 0; i < n; i++) drawCell(gg.ctx, c, from + i, (i % cols) * size, Math.floor(i / cols) * size, size, size, 2);
-      return;
-    }
-    var maxN = Math.max(40, Math.floor(w / 3));
-    var f = Math.max(0, r.Reader - Math.min(c.BehindPieces, 12)), t = Math.min(c.PiecesCount - 1, r.End + 4);
-    if (t - f + 1 > maxN) t = f + maxN - 1;
-    stripRange = { from: f, to: t };
-    $('strip-title').textContent = 'Рядом с позицией: куски ' + f + '–' + t;
-    var g = setupCanvas(cv, 34), m = t - f + 1, cw = g.w / m;
-    for (var j = 0; j < m; j++) drawCell(g.ctx, c, f + j, j * cw, 0, cw, 34, cw > 4 ? 1 : 0);
+    stripRange = isPhone() ? drawSnake(cv, c, 14, 3, 8) : drawSnake(cv, c, 18, 4, 10);
+    var ready = 0, ahead = 0;
+    for (var id = r.Reader; id <= Math.min(stripRange.to, r.End); id++) { ahead++; if (pieceState(c, id).s === 2) ready++; }
+    $('strip-title').textContent = 'Змейка: куски ' + stripRange.from + '–' + stripRange.to + ' · впереди готово ' + ready + ' из ' + ahead;
   }
 
   function mapRange(c) {
@@ -1447,11 +1864,10 @@ details.diag summary .muted { font-size: 12.5px; }
       if (mapGeom.k > 1) return { a: mapGeom.from + i * mapGeom.k, z: Math.min(mapGeom.to, mapGeom.from + (i + 1) * mapGeom.k - 1) };
       return mapGeom.from + i;
     }
-    if (el.id === 'strip' && stripRange && stripRange.cols) {
-      var sc = Math.floor(x / stripRange.size), sr = Math.floor(y / stripRange.size), si = stripRange.from + sr * stripRange.cols + sc;
-      return sc < stripRange.cols && si <= stripRange.to ? si : null;
+    if (el.id === 'strip' && stripRange) {
+      var sc = Math.floor((x - stripRange.x0) / stripRange.step), sr = Math.floor(y / stripRange.step), si = stripRange.from + sr * stripRange.cols + sc;
+      return sc >= 0 && sc < stripRange.cols && sr >= 0 && si <= stripRange.to ? si : null;
     }
-    if (el.id === 'strip' && stripRange) return stripRange.from + Math.floor(x / (rect.width / (stripRange.to - stripRange.from + 1)));
     return null;
   }
   function showTip(ev, text) { var t = $('tip'); t.textContent = text; t.style.display = 'block'; t.style.left = (ev.clientX + 12) + 'px'; t.style.top = (ev.clientY + 12) + 'px'; }
@@ -1469,7 +1885,10 @@ details.diag summary .muted { font-size: 12.5px; }
     var id = pieceAt(el, ev.clientX, ev.clientY);
     if (id !== null && $('map-info')) $('map-info').textContent = pieceTip(id);
   });
-  window.addEventListener('resize', function () { if (cacheData && tab === 'cache') { drawStrip(cacheData); drawMap(cacheData); } });
+  window.addEventListener('resize', function () {
+    if (cacheData && tab === 'cache') { drawStrip(cacheData); drawMap(cacheData); }
+    if (dtCache) drawDtSnake();
+  });
 
   // ==================== журнал ====================
   var logSeq = 0, logLines = [], logPaused = false, logBusy = false;
@@ -2115,6 +2534,7 @@ details.diag summary .muted { font-size: 12.5px; }
     var slow = now || t - lastSlow > 5000;
     if (slow) { lastSlow = t; loadVersion(); if (tab !== 'cache' || now) loadTorrents(); }
     if (tab === 'torrents' && !now) loadTorrents();
+    if (tab === 'torrents' && dtHash) loadDtCache();
     if (tab === 'cache' && $('cache-auto').checked) loadCache();
     if (tab === 'log') loadLog();
     if (tab === 'settings' && now) loadSettings();

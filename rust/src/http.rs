@@ -639,7 +639,15 @@ impl Http {
         let viewer = c.viewer();
         Ok(match action.as_str() {
             "add" => {
-                let save = json::get_bool(&o, "save_to_db").unwrap_or(false) && owner.is_some();
+                // Админ добавляет в список другого пользователя (веб-интерфейс: "user")
+                let target = match s("user").map(|u| u.trim().to_string()).filter(|u| !u.is_empty() && c.admin()) {
+                    Some(u) => match self.accounts.get(&u) {
+                        Some(w) => Some(w.login),
+                        None => return Ok(self.text(req, 400, "пользователь не найден")),
+                    },
+                    None => None,
+                };
+                let save = target.is_some() || (json::get_bool(&o, "save_to_db").unwrap_or(false) && owner.is_some());
                 let tmdb = json::tmdb_id(o.get("tmdb_id"));
                 let seasons = json::seasons(o.get("seasons"));
                 let h = self
@@ -647,7 +655,14 @@ impl Http {
                     .add(s("link").as_deref(), s("title").as_deref(), s("poster").as_deref(), s("data").as_deref(), s("category").as_deref(), save)
                     .await?;
                 self.engine.set_tmdb(&h, tmdb, seasons.clone());
-                self.keep_or_mark(c, &h, save, s("title").as_deref(), s("data").as_deref(), s("category").as_deref(), tmdb, seasons);
+                match target.as_deref() {
+                    Some(u) => {
+                        if let Some(info) = self.engine.info(&h) {
+                            self.accounts.keep(u, &info, s("title").as_deref(), s("data").as_deref(), s("category").as_deref(), tmdb, seasons);
+                        }
+                    }
+                    None => self.keep_or_mark(c, &h, save, s("title").as_deref(), s("data").as_deref(), s("category").as_deref(), tmdb, seasons),
+                }
                 self.json(req, self.status(c, &h))
             }
             "get" => {

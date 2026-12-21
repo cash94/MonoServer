@@ -1,7 +1,7 @@
 # MonoServer
 
 Торрент-сервер для просмотра видео без скачивания: телевизоры Samsung (Tizen), LG (webOS)
-и Hisense (VIDAA), Linux, Windows, Android и NAS ASUSTOR. Снаружи это обычный
+и Hisense (VIDAA), Linux, Windows, macOS, Android, NAS ASUSTOR и Synology. Снаружи это обычный
 [TorrServer](https://github.com/YouROK/TorrServer) MatriX на порту **8099**:
 [TorrStream](https://github.com/cash94/TorrStream-Tizen), Lampa и другие клиенты работают
 с ним так же, как с TorrServer.
@@ -47,6 +47,8 @@ C#-служба лежит в `service/`, но больше не собирае�
 | Linux x64 / arm64 / armv7 | glibc 2.17 (CentOS 7, Debian 8, Ubuntu 14.04) | `MonoServer-linux-*.tar.gz` | [Linux](docs/install/linux.md) |
 | Linux на musl (Alpine, OpenWRT) | любая, x64 / arm64 / armv7 | `MonoServer-linux-musl-*.tar.gz` | [Linux](docs/install/linux.md#alpine-openwrt-musl) |
 | Windows | Windows 10, x64 | `MonoServer-windows-x64.zip` | [Windows](docs/install/windows.md) |
+| macOS | macOS 11, Apple Silicon и Intel | `MonoServer-macos.tar.gz` | [macOS](docs/install/macos.md) |
+| NAS Synology | DSM 7.0, x86-64 / ARMv8 / ARMv7 | `MonoServer-Synology.spk` | [Synology](docs/install/synology.md) |
 | NAS ASUSTOR | ADM 4.0, x86-64 или arm64 | `MonoServer-ASUSTOR-*.apk` | [ASUSTOR](asustor/README.md) |
 
 Не поддерживаются: Samsung Tizen 3.0 и ниже (там нет .NET), Windows 7/8 и Windows на ARM,
@@ -72,6 +74,8 @@ Rust-сервер — `rust/` в ветке [`rust`](https://github.com/cash94/M
 
 ```
 python rust/tools/build.py --linux --windows --tizen-so --android   # сервер под все цели
+python rust/tools/build.py --macos                                   # macOS — только на Mac (Xcode)
+python rust/tools/build-synology.py                                  # Synology — из сборок linux-musl
 python rust/tools/build-tizen.py --so rust/target/tizen/libmonoserver.so --exe <linux-musl-arm MonoServer>   # Tizen 6+
 python rust/tools/build-tizen40.py --so rust/target/tizen/libmonoserver.so --wgt                           # Tizen 4.0–5.5
 python rust/tools/build-webos.py --exe <linux-musl-arm MonoServer>

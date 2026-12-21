@@ -1,0 +1,67 @@
+#!/bin/sh
+# Synology DSM 7: «Запустить», «Остановить» и состояние в Центре пакетов.
+# DSM 7 запускает скрипт от пользователя пакета (conf/privilege: run-as package).
+#   target/bin/MonoServer-{x64,arm64,arm} — статические сборки musl, нужная — по uname -m
+#   var/ — данные (настройки, пользователи, торренты, журнал, setup-code.txt); при
+#          обновлении пакета остаются; var/port — порт HTTP, если не 8099
+PKG="${SYNOPKG_PKGNAME:-monoserver}"
+DEST="${SYNOPKG_PKGDEST:-/var/packages/$PKG/target}"
+VAR="${SYNOPKG_PKGVAR:-/var/packages/$PKG/var}"
+PID_FILE="$VAR/monoserver.pid"
+PORT=8099
+[ -s "$VAR/port" ] && PORT="$(tr -dc 0-9 < "$VAR/port")"
+[ -n "$PORT" ] || PORT=8099
+
+say() {
+    # Текст ошибки Центр пакетов показывает из SYNOPKG_TEMP_LOGFILE
+    echo "$*"
+    [ -n "${SYNOPKG_TEMP_LOGFILE:-}" ] && echo "$*" >> "$SYNOPKG_TEMP_LOGFILE"
+}
+
+binary() {
+    case "$(uname -m)" in
+        x86_64|amd64) echo "$DEST/bin/MonoServer-x64" ;;
+        aarch64|arm64) echo "$DEST/bin/MonoServer-arm64" ;;
+        armv7*|armv8l) echo "$DEST/bin/MonoServer-arm" ;;
+        *) return 1 ;;
+    esac
+}
+
+running() {
+    [ -s "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null
+}
+
+start() {
+    running && return 0
+    exe="$(binary)" || { say "MonoServer: процессор $(uname -m) не поддерживается (есть x86-64, ARM64, ARMv7)"; return 1; }
+    [ -x "$exe" ] || chmod 755 "$exe" 2>/dev/null
+    mkdir -p "$VAR"
+    # Корни TLS для HTTPS (ретрекеры, постеры) — системные, если есть
+    for ca in /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem; do
+        if [ -z "${SSL_CERT_FILE:-}" ] && [ -f "$ca" ]; then export SSL_CERT_FILE="$ca"; fi
+    done
+    # Журнал сервер ведёт сам (var/log/current.log); сюда — только ошибки запуска
+    "$exe" "$PORT" "$VAR" > /dev/null 2> "$VAR/stderr.log" &
+    echo $! > "$PID_FILE"
+    sleep 1
+    running || { say "MonoServer не запустился: $(tail -n 5 "$VAR/stderr.log" 2>/dev/null)"; return 1; }
+}
+
+stop() {
+    running || { rm -f "$PID_FILE"; return 0; }
+    pid="$(cat "$PID_FILE")"
+    kill "$pid" 2>/dev/null
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ $i -lt 15 ]; do sleep 1; i=$((i + 1)); done
+    kill -9 "$pid" 2>/dev/null
+    rm -f "$PID_FILE"
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop; start ;;
+    status) running && exit 0 || exit 3 ;;
+    log) echo "$VAR/log/current.log" ;;
+    *) echo "Usage: $0 {start|stop|restart|status}"; exit 1 ;;
+esac

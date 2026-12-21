@@ -1,12 +1,14 @@
 """
 Сборки MonoServer 2.0 (Rust) — на Linux x64, кросс-компиляцией:
 
-  python3 rust/tools/build.py [--version 2.0.0] [--out dist] [--linux] [--windows] [--tizen-so] [--android] [--kernels]
+  python3 rust/tools/build.py [--version 2.0.0] [--out dist] [--linux] [--windows] [--macos] [--tizen-so] [--android] [--kernels]
 
 --linux    MonoServer-linux-{x64,arm64,arm}.tar.gz (glibc ≥ 2.17) и
            MonoServer-linux-musl-{x64,arm64,arm}.tar.gz (статические — Alpine, OpenWRT):
            MonoServer + monoserver.sh, как у 1.0.x (monoserver.sh и пакеты ASUSTOR — те же)
 --windows  MonoServer-windows-x64.zip: MonoServer.exe + monoserver.cmd
+--macos    MonoServer-macos.tar.gz: универсальная MonoServer (arm64 + x86_64, macOS 11+) +
+           macos/monoserver.sh; только на macOS (cargo + lipo + codesign из Xcode)
 --tizen-so rust/target/tizen/libmonoserver.so — armv7 soft-float (armel, как ТВ Samsung),
            glibc ≥ 2.17; пакет из неё собирает tools/build-tizen.py (нужен .NET SDK)
 --android  android/app/src/main/jniLibs/<abi>/libmonoserver.so — программа для
@@ -88,6 +90,30 @@ def build_windows(version, out):
         print('==', dest, flush=True)
 
 
+MACOS = ('aarch64-apple-darwin', 'x86_64-apple-darwin')
+
+
+def build_macos(version, out):
+    env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='11.0')
+    for target in MACOS:
+        run(['cargo', 'build', '--release', '--bin', 'MonoServer', '--target', target], env)
+    exe = os.path.join(TARGET, 'macos', 'MonoServer')
+    os.makedirs(os.path.dirname(exe), exist_ok=True)
+    run(['lipo', '-create', '-output', exe] + [os.path.join(TARGET, t, 'release', 'MonoServer') for t in MACOS])
+    # Подписи Apple нет — подпись без сертификата (ad-hoc): без неё arm64 не запустится
+    run(['codesign', '--force', '--sign', '-', exe])
+    dest = os.path.join(out, 'MonoServer-macos_%s.tar.gz' % version)
+    with tarfile.open(dest, 'w:gz') as tar:
+        for path, arc, mode in ((exe, 'MonoServer', 0o755), (os.path.join(ROOT, 'macos', 'monoserver.sh'), 'monoserver.sh', 0o755),
+                                (os.path.join(RUST, 'THIRD-PARTY-NOTICES.txt'), 'THIRD-PARTY-NOTICES.txt', 0o644)):
+            info = tar.gettarinfo(path, arcname=arc)
+            info.mode, info.uid, info.gid, info.uname, info.gname = mode, 0, 0, '', ''
+            with open(path, 'rb') as f:
+                tar.addfile(info, f)
+    shutil.copyfile(dest, os.path.join(out, 'MonoServer-macos.tar.gz'))
+    print('==', dest, flush=True)
+
+
 def build_tizen_so():
     run(['cargo', 'zigbuild', '--release', '--lib', '--target', TIZEN])
     so = os.path.join(out_dir(TIZEN), 'libmonoserver.so')
@@ -133,6 +159,7 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, 'dist'))
     ap.add_argument('--linux', action='store_true')
     ap.add_argument('--windows', action='store_true')
+    ap.add_argument('--macos', action='store_true')
     ap.add_argument('--tizen-so', action='store_true')
     ap.add_argument('--android', action='store_true')
     ap.add_argument('--kernels', action='store_true')
@@ -151,6 +178,8 @@ def main():
         build_linux(version, args.out)
     if args.windows:
         build_windows(version, args.out)
+    if args.macos:
+        build_macos(version, args.out)
     if args.tizen_so:
         build_tizen_so()
     if args.android:

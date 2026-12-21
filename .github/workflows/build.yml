@@ -3,7 +3,8 @@
 # musl x64/arm64/arm, Windows x64 — zig; Android — NDK раннера; libmonoserver.so для
 # Tizen) → Samsung Tizen: MonoServer-Tizen6.wgt (6+, Rust: rust/tools/build-tizen.py) и
 # MonoServer-Tizen.wgt (4.0–5.5, Rust: rust/tools/build-tizen40.py), пакеты ASUSTOR
-# из архивов Linux, MonoServer-webOS.ipk (rust/tools/build-webos.py), MonoServer-VIDAA.ipk
+# из архивов Linux, MonoServer-Synology.spk (rust/tools/build-synology.py, сборки musl),
+# MonoServer-macos.tar.gz (задание macos), MonoServer-webOS.ipk (rust/tools/build-webos.py), MonoServer-VIDAA.ipk
 # (rust/tools/build-vidaa.py: версия пакета VIDAA = серверная + 3 в последней цифре; в магазин
 # VidaApp — вручную, workflow vidaa-store.yml), APK (Gradle). APK подписывается ключом из секретов KEYSTORE_B64,
 # KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD; без них — debug-APK.
@@ -21,6 +22,39 @@ permissions:
   contents: write
 
 jobs:
+  # macOS собирается только на macOS (Xcode: lipo, codesign) — отдельным заданием параллельно
+  # с основным; релиз по тегу делает задание release из артефактов обоих
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Версия
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) V="${GITHUB_REF_NAME#v}"; V="${V%%-*}";;
+            *) V="$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -1)";;
+          esac
+          echo "VER=$V" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Сборка macOS
+        run: |
+          rustup update stable --no-self-update
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          python3 rust/tools/build.py --version "$VER" --macos
+          lipo -info rust/target/macos/MonoServer
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/MonoServer-macos*.tar.gz
+          retention-days: 1
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -90,6 +124,12 @@ jobs:
           python3 tools/build-asustor.py --version "$VER"
           ls -la dist/MonoServer-ASUSTOR-*
 
+      - name: Synology
+        run: |
+          pip install pillow
+          python3 rust/tools/build-synology.py --version "$VER"
+          tar tvf dist/MonoServer-Synology.spk
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -120,8 +160,25 @@ jobs:
           unzip -l ../dist/MonoServer-Android-armeabi-v7a.apk | grep -q lib/arm64-v8a/libmonoserver.so
           ls -la ../dist
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MonoServer
+          path: dist/*
+          retention-days: 7
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Релиз
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -135,14 +192,8 @@ jobs:
             dist/MonoServer-Android-armeabi-v7a.apk \
             dist/MonoServer-webOS.ipk \
             dist/MonoServer-VIDAA.ipk \
-            dist/MonoServer-ASUSTOR-x64.apk dist/MonoServer-ASUSTOR-arm64.apk $PRE \
+            dist/MonoServer-ASUSTOR-x64.apk dist/MonoServer-ASUSTOR-arm64.apk \
+            dist/MonoServer-Synology.spk \
+            dist/MonoServer-macos.tar.gz $PRE \
             --title "MonoServer ${GITHUB_REF_NAME#v}" \
             --notes-file rust/RELEASE-NOTES.md
-
-      - name: Артефакт
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: MonoServer
-          path: dist/*
-          retention-days: 7

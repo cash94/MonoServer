@@ -41,7 +41,7 @@ C#-служба лежит в `service/`, но больше не собирае�
 |---|---|---|---|
 | Samsung, Tizen 6.0 и новее (ТВ 2021+) | Tizen 6.0 | `MonoServer-Tizen6.wgt` | [Samsung](docs/install/samsung-tizen.md) |
 | Samsung, Tizen 4.0–5.5 (ТВ 2018–2020) | Tizen 4.0 | `MonoServer-Tizen.wgt` | [Samsung](docs/install/samsung-tizen.md) |
-| LG webOS | режим разработчика или Homebrew Channel | `MonoServer-webOS.ipk` | [LG](docs/install/lg-webos.md) |
+| LG webOS (ТВ 2018+) | webOS 4.0 | `MonoServer-webOS.ipk` | [LG](docs/install/lg-webos.md) |
 | Hisense VIDAA | VIDAA 9.5 | магазин VidaApp (`MonoServer-VIDAA.ipk`) | [Hisense](docs/install/hisense-vidaa.md) |
 | Android: телефоны, приставки, ТВ | Android 7.0, ARM | `MonoServer-Android-armeabi-v7a.apk` | [Android](docs/install/android.md) |
 | Linux x64 / arm64 / armv7 | glibc 2.17 (CentOS 7, Debian 8, Ubuntu 14.04) | `MonoServer-linux-*.tar.gz` | [Linux](docs/install/linux.md) |

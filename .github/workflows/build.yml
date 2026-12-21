@@ -25,7 +25,7 @@ jobs:
   # macOS собирается только на macOS (Xcode: lipo, codesign) — отдельным заданием параллельно
   # с основным; релиз по тегу делает задание release из артефактов обоих
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 

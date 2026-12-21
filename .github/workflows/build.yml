@@ -62,6 +62,11 @@ jobs:
           python3 tools/build.py --version "$VER"
           ls -la dist/MonoServer-Tizen*
 
+      - name: Tizen 4-5.5
+        run: |
+          python3 rust/tools/build-tizen40.py --so rust/target/tizen/libmonoserver.so --version "$VER" --wgt
+          ls -la dist/MonoServer-Tizen45*
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -125,6 +130,7 @@ jobs:
           case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" \
             dist/MonoServer-Tizen.wgt dist/MonoServer-Tizen6.wgt \
+            dist/MonoServer-Tizen45.tpk dist/MonoServer-Tizen45.wgt \
             dist/MonoServer-linux-x64.tar.gz dist/MonoServer-linux-arm64.tar.gz dist/MonoServer-linux-arm.tar.gz \
             dist/MonoServer-linux-musl-x64.tar.gz dist/MonoServer-linux-musl-arm64.tar.gz dist/MonoServer-linux-musl-arm.tar.gz \
             dist/MonoServer-windows-x64.zip \

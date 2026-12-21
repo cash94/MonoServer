@@ -7,10 +7,12 @@ MatriX на порту 8099. До 1.0.18 называлась TorrServer-Tizen (
 [TorrStream](https://github.com/cash94/TorrStream-Tizen), Lampa и другие
 клиенты видят её как обычный TorrServer.
 
-Зачем своя: на **Tizen 5.5** службе телевизора нельзя запустить ни одну программу
-и загрузить свою `.so` (и файлом, и из памяти — «Operation not permitted»,
-«failed to map segment»), поэтому официальный TorrServer (Go) там не работает.
-Управляемый код .NET — работает. На Tizen 6 и новее эта служба — альтернатива
+Зачем своя: на **Tizen 5.5** службе телевизора нельзя запустить ни одну программу,
+а загрузить свою `.so` обычным dlopen из файла UEP не даёт («failed to map segment»),
+поэтому официальный TorrServer (Go) там не работает. Управляемый код .NET — работает.
+На Tizen 6 и новее служба — на Rust (rqbit); для Tizen 4.0–5.5 есть
+`MonoServer-Tizen45` с той же Rust-службой, но `.so` грузится в анонимную память.
+На Tizen 6 и новее эта служба — альтернатива
 [no-cover/torr-streaming](https://github.com/no-cover/torr-streaming) (та на порту 8090).
 
 Та же служба есть и для Linux (x64, arm64) и Windows — без установки .NET, и
@@ -44,6 +46,34 @@ TorrServer → «Использовать TorrServer, установленный
 Ставилась версия под именем `TorrServer-Tizen.wgt` (до 1.0.18) или
 `TorrStream-TorrServer.wgt` (до 1.0.9) — новая ставится поверх: id пакета тот
 же (`TorrServr1.TorrServer`), служба та же (`online.torrstream.torrserver`).
+
+### Tizen 4.0–5.5: MonoServer-Tizen45 (Rust, rqbit)
+
+На Tizen 4/5 UEP не даёт исполнять `.so` из файла (ни из пакета, ни из `data/`,
+ни из `/tmp`). Поэтому `rust/tizen40` грузит `libmonoserver.so` в **анонимную
+память**: `memfd_create` (syscall 385) + `dlopen("/proc/self/fd/N")`, а если и
+это закрыто — свой ELF-загрузчик в анонимной памяти с `tlshelper.c` вместо
+`__tls_get_addr`. Программы служба не запускает: `exec.bin`, `fork`,
+`process.*` в манифесте не нужны. Порт 8099, appid
+`online.torrstream.torrserver` — TorrStream находит службу как раньше.
+
+- `MonoServer-Tizen45.tpk` — только служба (запускается с телевизором, `on-boot`);
+- `MonoServer-Tizen45.wgt` — та же служба + страница запуска/состояния (значок
+  в меню, как у `MonoServer-Tizen.wgt`).
+
+Пакеты без подписи, ставятся так же (Tizen Studio / Apps2Samsung, сертификат под
+DUID телевизора). C#-пакет `MonoServer-Tizen.wgt` (1.0.x) остаётся на случай
+отката. Сборка:
+
+```
+python rust/tools/build.py --tizen-so
+python rust/tools/build-tizen40.py --so rust/target/tizen/libmonoserver.so --version 2.0.12 --wgt
+```
+
+Нужны Rust с целью `armv7-unknown-linux-gnueabi`, zig + cargo-zigbuild и .NET SDK 8+
+(`libmonoserver.so` — soft-float, glibc 2.17). На реальном Tizen 4/5 пакет пока не
+проверялся. Подробная записка о сборке и подводных камнях —
+[TIZEN45-WGT-BUILD.md](TIZEN45-WGT-BUILD.md).
 
 ## Телевизоры LG (webOS)
 

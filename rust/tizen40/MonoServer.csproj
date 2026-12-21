@@ -1,0 +1,30 @@
+<!--
+  MonoServer 2.0 для Samsung Tizen 4.0–5.5 — служба MonoServer-Tizen45.tpk.
+  Тот же Rust-сервер (rqbit), что и у Tizen 6+, но .so грузится в анонимную
+  память (memfd+dlopen или свой ELF-загрузчик). Сборка:
+  python rust/tools/build-tizen40.py с ключом so (libmonoserver.so).
+-->
+<Project Sdk="Tizen.NET.Sdk/1.1.6">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>tizen40</TargetFramework>
+    <AssemblyName>MonoServer</AssemblyName>
+    <LangVersion>8.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
+    <DebugType>None</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TizenTpkUserIncludeFiles Include="res\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <TizenTpkUserExcludeFiles Include="MonoServer.deps.json" />
+    <TizenTpkUserExcludeFiles Include="bin/MonoServer.pdb" />
+  </ItemGroup>
+
+</Project>

@@ -70,14 +70,15 @@ Android на x86, процессоры MIPS.
 ## Сборка
 
 Rust-сервер — `rust/` в ветке [`rust`](https://github.com/cash94/MonoServer/tree/rust). Все платформы собирает CI (`.github/workflows/build.yml`) по тегу
-`v*`: тег `v2.0.15` → релиз с файлами из таблицы выше.
+`v*`: тег `v2.0.16` → релиз с файлами из таблицы выше.
 
 ```
 python rust/tools/build.py --linux --windows --tizen-so --android   # сервер под все цели
 python rust/tools/build.py --macos                                   # macOS — только на Mac (Xcode)
 python rust/tools/build-synology.py                                  # Synology — из сборок linux-musl
 python rust/tools/build-tizen.py --so rust/target/tizen/libmonoserver.so --exe <linux-musl-arm MonoServer>   # Tizen 6+
-python rust/tools/build-tizen40.py --so rust/target/tizen/libmonoserver.so --wgt                           # Tizen 4.0–5.5
+RUSTC_BOOTSTRAP=1 python rust/tools/build.py --tizen-so-no-tls       # библиотека для Tizen 4.0–5.5 (нужен rust-src)
+python rust/tools/build-tizen40.py --so rust/target/tizen-notls/libmonoserver.so --no-native-tls --wgt     # Tizen 4.0–5.5
 python rust/tools/build-webos.py --exe <linux-musl-arm MonoServer>
 python rust/tools/build-vidaa.py --exe <linux-arm MonoServer> --ui <monoserver-ui>
 ```

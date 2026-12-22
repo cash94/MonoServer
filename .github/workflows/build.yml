@@ -2,8 +2,7 @@
 # с дефисом — v2.0.0-beta1 — предрелиз): версия из тега → rust/tools/build.py (Linux glibc и
 # musl x64/arm64/arm, Windows x64 — zig; Android — NDK раннера; libmonoserver.so для
 # Tizen) → Samsung Tizen: MonoServer-Tizen6.wgt (6+, Rust: rust/tools/build-tizen.py) и
-# MonoServer-Tizen.wgt (4.0–5.5) и MonoServer-Tizen-NoTLS.wgt (Tizen 4 без ELF TLS),
-# Rust: rust/tools/build-tizen40.py, пакеты ASUSTOR
+# MonoServer-Tizen.wgt (4.0–5.5, Rust без ELF TLS: rust/tools/build-tizen40.py), пакеты ASUSTOR
 # из архивов Linux, MonoServer-Synology.spk (rust/tools/build-synology.py, сборки musl),
 # MonoServer-macos.tar.gz (задание macos), MonoServer-webOS.ipk (rust/tools/build-webos.py), MonoServer-VIDAA.ipk
 # (rust/tools/build-vidaa.py: версия пакета VIDAA = серверная + 3 в последней цифре; в магазин
@@ -98,15 +97,10 @@ jobs:
 
       - name: Tizen 4-5.5
         run: |
-          python3 rust/tools/build-tizen40.py --so rust/target/tizen/libmonoserver.so --version "$VER" --wgt
-          ls -la dist/MonoServer-Tizen*
-
-      - name: Tizen 4 (без нативного TLS)
-        run: |
           rustup component add rust-src --toolchain stable
           RUSTUP_TOOLCHAIN=stable RUSTC_BOOTSTRAP=1 python3 rust/tools/build.py --version "$VER" --tizen-so-no-tls
           python3 rust/tools/build-tizen40.py --so rust/target/tizen-notls/libmonoserver.so --version "$VER" --wgt --no-native-tls
-          ls -la dist/MonoServer-Tizen-NoTLS*
+          ls -la dist/MonoServer-Tizen*
 
       - uses: actions/setup-node@v4
         with:
@@ -193,7 +187,7 @@ jobs:
           PRE=""
           case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" \
-            dist/MonoServer-Tizen.wgt dist/MonoServer-Tizen-NoTLS.wgt dist/MonoServer-Tizen6.wgt \
+            dist/MonoServer-Tizen.wgt dist/MonoServer-Tizen6.wgt \
             dist/MonoServer-linux-x64.tar.gz dist/MonoServer-linux-arm64.tar.gz dist/MonoServer-linux-arm.tar.gz \
             dist/MonoServer-linux-musl-x64.tar.gz dist/MonoServer-linux-musl-arm64.tar.gz dist/MonoServer-linux-musl-arm.tar.gz \
             dist/MonoServer-windows-x64.zip \

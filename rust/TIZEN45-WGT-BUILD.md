@@ -1,5 +1,9 @@
 # MonoServer-Tizen45: как собран WGT (записка для Claude)
 
+> С 2.0.16 `MonoServer-Tizen.wgt` собирается из библиотеки **без ELF TLS**
+> (`build.py --tizen-so-no-tls`, `build-tizen40.py --no-native-tls`): с TLS служба
+> падала на Tizen 4. `libtlshelper.so` в пакет больше не входит. Ниже — прежняя сборка.
+
 Дата сборки: 2026-12-21. База: `origin/rust`, коммит `3322cf2`
 (MonoServer 2.0.12, движок rqbit). Итог: `MonoServer-Tizen45.wgt` и
 `MonoServer-Tizen45.tpk` в `dist/`.

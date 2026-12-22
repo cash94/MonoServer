@@ -192,7 +192,7 @@ def main():
         ap.error('--helper не используется вместе с --no-native-tls')
 
     os.makedirs(args.out, exist_ok=True)
-    base = BASE + ('-NoTLS' if args.no_native_tls else '') + ('-Diag' if args.diagnostic else '')
+    base = BASE + ('-Diag' if args.diagnostic else '')
     if args.work:
         work = os.path.abspath(args.work)
         os.makedirs(work, exist_ok=True)

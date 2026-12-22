@@ -70,7 +70,7 @@ Android на x86, процессоры MIPS.
 ## Сборка
 
 Rust-сервер — `rust/` в ветке [`rust`](https://github.com/cash94/MonoServer/tree/rust). Все платформы собирает CI (`.github/workflows/build.yml`) по тегу
-`v*`: тег `v2.0.13` → релиз с файлами из таблицы выше.
+`v*`: тег `v2.0.14` → релиз с файлами из таблицы выше.
 
 ```
 python rust/tools/build.py --linux --windows --tizen-so --android   # сервер под все цели

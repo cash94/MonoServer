@@ -9,51 +9,60 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<title>MonoServer — вход</title>
+<title>Вход в MonoServer</title>
+<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f3f4" media="(prefers-color-scheme: light)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23151719'/%3E%3Cg fill='%23eceef0'%3E%3Crect x='6' y='7' width='5' height='18' rx='1.4'/%3E%3Crect x='21' y='7' width='5' height='18' rx='1.4'/%3E%3C/g%3E%3Crect x='13.2' y='13.2' width='5.6' height='5.6' rx='1.4' fill='%2346c97b'/%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #0b0d12; --panel: #13161d; --panel2: #1a1e27; --line: #262b37;
-  --text: #e8eaf0; --muted: #8a92a6; --accent: #6ea8ff; --accent2: #8b7bff; --accent-bg: rgba(110,168,255,.12);
-  --bad: #ff5d5d; --ok: #3ccf74;
-  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+  --bg: #0d0e10; --panel: #151719; --field: #1d2023; --line: rgba(255,255,255,.075); --line2: rgba(255,255,255,.17);
+  --text: #eceef0; --muted: #9ba1a8; --inv: #eceef0; --inv-text: #111315; --bad: #f4706a; --ok: #46c97b;
 }
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #f4f6fa; --panel: #ffffff; --panel2: #f1f3f8; --line: #e2e6ee;
-    --text: #151925; --muted: #667089; --accent: #2f6fe4; --accent2: #6b55e8; --accent-bg: rgba(47,111,228,.1);
-    --bad: #e03b3b; --ok: #1fa85a;
-    --shadow: 0 1px 2px rgba(20,30,60,.06), 0 8px 24px rgba(20,30,60,.08);
+    --bg: #f2f3f4; --panel: #ffffff; --field: #f4f5f6; --line: rgba(15,18,22,.09); --line2: rgba(15,18,22,.22);
+    --text: #15181b; --muted: #5d646c; --inv: #17191c; --inv-text: #ffffff; --bad: #c22f2a; --ok: #14804a;
   }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
-body { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px 16px; }
-.box { width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 26px 24px 22px; box-shadow: var(--shadow); }
-.brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
-.logo { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; letter-spacing: .5px; box-shadow: 0 4px 14px rgba(110,120,255,.35); }
-h1 { font-size: 18px; margin: 0; font-weight: 650; }
-h2 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
-p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
-label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
-input { width: 100%; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
-input.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 20px; letter-spacing: 3px; text-align: center; }
-button { width: 100%; margin-top: 16px; font: inherit; font-weight: 600; color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent2)); border: 0; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
-button:disabled { opacity: .6; cursor: default; }
-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.msg { min-height: 20px; margin-top: 12px; font-size: 13px; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+body { display: flex; flex-direction: column; align-items: center; min-height: 100vh; min-height: 100dvh; padding: 24px 16px; }
+.box { width: 100%; max-width: 384px; margin: auto; padding: 32px 30px 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; }
+.brand { display: flex; align-items: center; margin-bottom: 30px; }
+.logo { width: 28px; height: 28px; flex: none; margin-right: 11px; fill: currentColor; }
+.logo .z { opacity: .15; }
+.logo .p { fill: var(--ok); }
+h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+h2 { margin: 0 0 6px; font-size: 24px; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; }
+p { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+p b { color: var(--text); font-weight: 600; }
+label { display: block; margin: 16px 0 7px; font-size: 13px; color: var(--muted); }
+input { width: 100%; min-height: 46px; padding: 0 14px; font: inherit; font-size: 16px; color: var(--text); background: var(--field); border: 1px solid transparent; border-radius: 11px; }
+input:focus { outline: none; border-color: var(--line2); }
+input.code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 22px; letter-spacing: 3px; text-align: center; }
+input::placeholder { color: var(--muted); opacity: .55; }
+button { width: 100%; min-height: 46px; margin-top: 24px; font: inherit; font-weight: 600; color: var(--inv-text); background: var(--inv); border: 0; border-radius: 11px; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: transform .14s cubic-bezier(.23,1,.32,1), opacity .15s ease; }
+button:active { transform: scale(.98); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus { outline: none; }
+button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+@media (hover: hover) { button:hover:not(:disabled) { opacity: .88; } }
+.msg { min-height: 21px; margin-top: 14px; font-size: 14px; color: var(--muted); }
 .msg.err { color: var(--bad); }
 .msg.ok { color: var(--ok); }
-.hint { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--panel2); color: var(--muted); font-size: 12.5px; }
-.hint code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
+.hint { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.6; }
+.hint b { color: var(--text); font-weight: 600; }
+.hint code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); overflow-wrap: anywhere; word-break: break-word; }
 form { display: none; }
 form.on { display: block; }
-@media (max-width: 700px) { input, button { font-size: 16px; min-height: 44px; } input.code { font-size: 20px; } }
+@media (max-width: 420px) { .box { padding: 26px 20px 18px; } }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
 </style>
 </head>
 <body>
 <div class="box">
-  <div class="brand"><div class="logo">MS</div><h1>MonoServer</h1></div>
+  <div class="brand"><svg class="logo" viewBox="0 0 28 28" aria-hidden="true"><g class="z"><rect x="6" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="11.7" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="11.7" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="5.9" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect x="5.9" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="11.7" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="5.9" y="23.4" width="4.6" height="4.6" rx="1.2"/><rect x="11.7" y="23.4" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="23.4" width="4.6" height="4.6" rx="1.2"/></g><rect x="0" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="0" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="5.9" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="0" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect class="p" x="11.7" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect x="0" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="0" y="23.4" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="23.4" width="4.6" height="4.6" rx="1.2"/></svg><h1>MonoServer</h1></div>
 
   <!-- Обычный вход -->
   <form id="f-login" autocomplete="on">
@@ -69,11 +78,11 @@ form.on { display: block; }
   <!-- Первый вход: шаг 1 — код из журнала -->
   <form id="f-code">
     <h2>Первый вход</h2>
-    <p>Введите код из журнала службы — строка «Первый вход в веб-интерфейс: код …».</p>
+    <p>Введите код из журнала сервера. Он в строке «Первый вход в веб-интерфейс».</p>
     <label for="c-code">Код</label>
     <input id="c-code" class="code" inputmode="numeric" autocomplete="one-time-code" placeholder="0000-0000" maxlength="9">
     <button type="submit">Дальше</button>
-    <div class="hint">Журнал — в консоли или <code>journalctl -u monoserver</code> на Linux, в окне службы на Windows, «Журнал» в приложении на Android. После пяти неверных попыток код меняется — новый будет в журнале.</div>
+    <div class="hint"><b>Где журнал</b><br>Linux: <code>journalctl -u monoserver</code> или консоль.<br>Windows: окно службы.<br>Android: «Журнал» в приложении.<br>После пяти ошибок код меняется, новый будет там же.</div>
   </form>
 
   <!-- Первый вход: шаг 2 — пароль admin -->
@@ -88,7 +97,7 @@ form.on { display: block; }
     <button type="submit">Сохранить и войти</button>
   </form>
 
-  <div class="msg" id="msg"></div>
+  <div class="msg" id="msg" role="status" aria-live="polite"></div>
 </div>
 <script>
 (function () {
@@ -98,7 +107,8 @@ form.on { display: block; }
     var forms = document.getElementsByTagName('form');
     for (var i = 0; i < forms.length; i++) forms[i].className = forms[i].id === id ? 'on' : '';
     var first = $(id).querySelector('input:not([hidden])');
-    if (first) setTimeout(function () { first.focus(); }, 30);
+    // На телефоне клавиатуру сами не открываем: закрыла бы пол-экрана
+    if (first && window.matchMedia && matchMedia('(hover: hover)').matches) setTimeout(function () { first.focus(); }, 30);
   }
   function msg(text, cls) { var m = $('msg'); m.textContent = text || ''; m.className = 'msg' + (cls ? ' ' + cls : ''); }
   function api(method, url, body, cb) {

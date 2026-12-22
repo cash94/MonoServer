@@ -443,13 +443,17 @@ pub struct CacheFactory {
 }
 
 impl CacheFactory {
-    pub fn new(capacity: u64) -> Self {
-        Self {
-            caches: Default::default(),
-            pool: Default::default(),
-            capacity: Arc::new(std::sync::atomic::AtomicU64::new(capacity)),
-            wake: Arc::new(tokio::sync::Notify::new()),
-        }
+    pub fn new(capacity: u64, trace: &crate::ffi::StartupTrace) -> Self {
+        trace.mark(b"Rust cache: map begin\n");
+        let caches = Default::default();
+        trace.mark(b"Rust cache: map ok; pool begin\n");
+        let pool = Default::default();
+        trace.mark(b"Rust cache: pool ok; atomic capacity begin\n");
+        let capacity = Arc::new(std::sync::atomic::AtomicU64::new(capacity));
+        trace.mark(b"Rust cache: atomic capacity ok; notify begin\n");
+        let wake = Arc::new(tokio::sync::Notify::new());
+        trace.mark(b"Rust cache: notify ok\n");
+        Self { caches, pool, capacity, wake }
     }
 
     pub fn set_capacity(&self, c: u64) {

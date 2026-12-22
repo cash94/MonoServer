@@ -28,7 +28,14 @@ pub const DEFAULT_PORT: u16 = 8099;
 
 /// Служба целиком до `stop`; код выхода (1 — порт занят)
 pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl std::future::Future<Output = ()>) -> i32 {
+    run_with_trace(port, data, local_setup_code, stop, &ffi::StartupTrace::disabled()).await
+}
+
+async fn run_with_trace(port: u16, data: PathBuf, local_setup_code: bool,
+                        stop: impl std::future::Future<Output = ()>, trace: &ffi::StartupTrace) -> i32 {
+    trace.mark(b"Rust: async run entered; mallopt begin\n");
     tune_malloc();
+    trace.mark(b"Rust: mallopt ok; log init begin\n");
     let log = log::Log::new();
     if let Err(e) = std::fs::create_dir_all(&data) {
         log.add(&format!("каталог данных {}: {}", data.display(), e));
@@ -39,7 +46,9 @@ pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl st
     std::panic::set_hook(Box::new({
         let log = log.clone();
         let file = file.clone();
+        let panic_trace = trace.duplicate();
         move |p| {
+            panic_trace.mark_panic(p);
             log.add(&format!("необработанная ошибка: {}", p));
             file.flush();
         }
@@ -53,11 +62,24 @@ pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl st
         )),
         _ => {}
     }
-    let engine = engine::Engine::new(data.clone(), log.clone());
+    trace.mark(b"Rust: log ok; engine init begin\n");
+    let engine = match engine::Engine::new(data.clone(), log.clone(), trace) {
+        Ok(engine) => engine,
+        Err(e) => {
+            let message = format!("HTTP client initialization failed: {e:?}");
+            trace.mark(message.as_bytes());
+            trace.mark(b"\n");
+            log.add(&message);
+            file.flush();
+            return 4;
+        }
+    };
+    trace.mark(b"Rust: engine init ok; accounts init begin\n");
     let accounts = accounts::Accounts::new(data.clone(), log.clone());
     // HTTP — первым: занят порт — движок и не нужен, и базу второй экземпляр не трогает
     let local_key = accounts::random_hex(16);
     let api = http::Http::new(engine.clone(), accounts.clone(), port, local_key.clone(), &data, local_setup_code);
+    trace.mark(b"Rust: HTTP bind begin\n");
     let listener = match api.bind().await {
         Ok(l) => l,
         Err(e) => {
@@ -67,11 +89,14 @@ pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl st
         }
     };
     let server = tokio::spawn(api.clone().serve(listener));
+    trace.mark(b"Rust: HTTP launched\n");
     // Ключ приложения на этом же устройстве: файл в данных службы, читает только владелец данных
     if let Err(e) = std::fs::write(data.join("local.key"), &local_key) {
         log.add(&format!("local.key: {}", e));
     }
+    trace.mark(b"Rust: torrent engine start begin\n");
     engine.start().await;
+    trace.mark(b"Rust: torrent engine start returned\n");
     if let Some(e) = engine.start_error() {
         api.problem(&format!("торрент-движок: {}", e));
     }
@@ -109,6 +134,7 @@ pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl st
     }
     let problems = api.problems();
     log.add(&format!("служба готова{}", problems.map(|p| format!(" с ошибками: {}", p)).unwrap_or_default()));
+    trace.mark(b"Rust: ready\n");
     stop.await;
     server.abort();
     log.add("остановка");

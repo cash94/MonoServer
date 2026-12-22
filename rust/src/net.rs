@@ -55,6 +55,11 @@ pub fn lan_addresses() -> Vec<String> {
 /// HTTP-клиент службы. Android: корни TLS — из SSL_CERT_FILE (PEM, его пишет
 /// приложение из хранилища Android): системного проверяющего rustls без JVM там нет
 pub fn http_client() -> reqwest::ClientBuilder {
+    // У rqbit уже есть проверенный builder с корнями Mozilla из webpki.
+    // На Tizen с пустым системным хранилищем используем ту же политику HTTPS.
+    #[cfg(feature = "tizen-webpki-roots")]
+    let b = librqbit::http_client_builder();
+    #[cfg(not(feature = "tizen-webpki-roots"))]
     let b = reqwest::Client::builder();
     #[cfg(target_os = "android")]
     if let Some(certs) = std::env::var_os("SSL_CERT_FILE")

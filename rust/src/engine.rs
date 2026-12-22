@@ -444,29 +444,53 @@ pub fn process_memory() -> (i64, i64, i64) {
 }
 
 impl Engine {
-    pub fn new(data_dir: PathBuf, log: Log) -> Arc<Engine> {
+    pub fn new(data_dir: PathBuf, log: Log, trace: &crate::ffi::StartupTrace) -> Result<Arc<Engine>, reqwest::Error> {
+        trace.mark(b"Rust engine: settings default begin\n");
         let settings = Settings::default();
-        Arc::new(Engine {
+        trace.mark(b"Rust engine: settings default ok; paths begin\n");
+        let meta_dir = data_dir.join("cache").join("metadata");
+        let db_path = data_dir.join("db.json");
+        let settings_path = data_dir.join("settings.json");
+        trace.mark(b"Rust engine: paths ok; cache factory begin\n");
+        let factory = CacheFactory::new(settings.cache_size as u64, trace);
+        trace.mark(b"Rust engine: cache factory ok; torrent map begin\n");
+        let st = Mutex::new(HashMap::new());
+        trace.mark(b"Rust engine: torrent map ok; clocks begin\n");
+        let clock = Instant::now();
+        let started = Instant::now();
+        trace.mark(b"Rust engine: clocks ok; peer rate map begin\n");
+        let peer_rates = Mutex::new(HashMap::new());
+        trace.mark(b"Rust engine: peer rate map ok; HTTP builder begin\n");
+        #[cfg(feature = "tizen-webpki-roots")]
+        trace.mark(b"Rust engine: TLS roots: embedded Mozilla (rqbit)\n");
+        let http_builder = crate::net::http_client().timeout(Duration::from_secs(30));
+        trace.mark(b"Rust engine: HTTP builder ok; HTTP client build begin\n");
+        // Client::default() повторяет ту же неудачную инициализацию и паникует.
+        let http = http_builder.build()?;
+        trace.mark(b"Rust engine: HTTP client ok; Arc allocation begin\n");
+        let engine = Arc::new(Engine {
             log,
-            meta_dir: data_dir.join("cache").join("metadata"),
-            db_path: data_dir.join("db.json"),
-            settings_path: data_dir.join("settings.json"),
+            meta_dir,
+            db_path,
+            settings_path,
             data_dir,
-            factory: CacheFactory::new(settings.cache_size as u64),
+            factory,
             settings: RwLock::new(settings),
-            st: Mutex::new(HashMap::new()),
+            st,
             session: OnceLock::new(),
             trackers: OnceLock::new(),
-            clock: Instant::now(),
+            clock,
             reader_seq: AtomicI64::new(0),
             load: LoadStats::default(),
-            started: Instant::now(),
+            started,
             start_error: Mutex::new(None),
             trim_at: AtomicI64::new(-1),
             late_trim_at: AtomicI64::new(-1),
-            peer_rates: Mutex::new(HashMap::new()),
-            http: crate::net::http_client().timeout(Duration::from_secs(30)).build().unwrap_or_default(),
-        })
+            peer_rates,
+            http,
+        });
+        trace.mark(b"Rust engine: Arc allocation ok\n");
+        Ok(engine)
     }
 
     fn now(&self) -> i64 {

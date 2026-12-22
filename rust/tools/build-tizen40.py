@@ -13,9 +13,12 @@ ELF-загрузчик). Страница app/ в TPK не входит; --wgt �
 --helper   готовый libtlshelper.so; без него собирается zig cc из tlshelper.c
 --zig      путь к zig (по умолчанию из PATH) — для tlshelper.c
 --wgt      ещё MonoServer-Tizen.wgt: страница запуска + эта же служба
+--diagnostic  пакет с журналом этапов, сохраняющимся после аварии native-кода
+--no-native-tls  требовать .so без PT_TLS и TLS-релокаций, не добавлять tlshelper
 Нужен .NET SDK 8+ (Tizen.NET.Sdk уже в проекте).
 """
 import argparse
+import hashlib
 import importlib.util
 import os
 import re
@@ -96,7 +99,16 @@ def elf_info(path):
             t = info & 0xff
             types[t] = types.get(t, 0) + 1
             p += 8
-    return {'tls': has_tls, 'hash': 4 in tags, 'relocs': types}
+    imports = set()
+    if all(tag in tags for tag in (4, 5, 6, 11)):
+        count, = struct.unpack_from('<I', data, off(tags[4]) + 4)
+        symtab, strtab = off(tags[6]), off(tags[5])
+        for i in range(count):
+            name, _, _, _, _, shndx = struct.unpack_from('<IIIBBH', data, symtab + i * tags[11])
+            if name and shndx == 0:
+                start = strtab + name
+                imports.add(data[start:data.index(b'\0', start)].decode('ascii'))
+    return {'tls': has_tls, 'hash': 4 in tags, 'relocs': types, 'imports': imports}
 
 
 def check_helper(path):
@@ -111,13 +123,23 @@ def check_helper(path):
     return info
 
 
-def check_server_so(path):
+def check_server_so(path, no_native_tls=False):
     info = elf_info(path)
     if not info['hash']:
         raise SystemExit('%s: нет DT_HASH (нужен запасному ELF-загрузчику)' % path)
     bad = set(info['relocs']) - SUPPORTED_RELOCS
     if bad:
         raise SystemExit('%s: релокации %s не умеет rust/tizen40/ElfLoader.cs' % (path, sorted(bad)))
+    if no_native_tls:
+        native_tls_imports = {'__tls_get_addr', '___tls_get_addr'} & info['imports']
+        if info['tls'] or {17, 18} & set(info['relocs']) or native_tls_imports:
+            raise SystemExit('%s: остался нативный TLS (PT_TLS, TLS-релокация или __tls_get_addr)' % path)
+        if '__emutls_get_address' in info['imports']:
+            raise SystemExit('%s: не слинкован runtime для эмулируемого TLS (__emutls_get_address)' % path)
+        sanitizer_prefixes = ('__ubsan_', '__asan_', '__hwasan_', '__msan_', '__tsan_', '__lsan_', '__sanitizer_')
+        sanitizer_imports = sorted(name for name in info['imports'] if name.startswith(sanitizer_prefixes))
+        if sanitizer_imports:
+            raise SystemExit('%s: остались импорты санитайзеров: %s' % (path, ', '.join(sanitizer_imports)))
     return info
 
 
@@ -156,6 +178,8 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, 'dist'))
     ap.add_argument('--work', help='рабочий каталог (по умолчанию временный)')
     ap.add_argument('--wgt', action='store_true', help='ещё MonoServer-Tizen.wgt (страница + служба)')
+    ap.add_argument('--diagnostic', action='store_true', help='диагностический пакет с сохранением последнего шага загрузки')
+    ap.add_argument('--no-native-tls', action='store_true', help='требовать ELF без нативного TLS; пакет без libtlshelper.so')
     args = ap.parse_args()
 
     version = args.version or re.search(
@@ -164,31 +188,45 @@ def main():
         raise SystemExit('версия должна быть вида 2.0.12: ' + version)
     if not os.path.exists(args.so):
         raise SystemExit('нет ' + args.so)
+    if args.no_native_tls and args.helper:
+        ap.error('--helper не используется вместе с --no-native-tls')
 
     os.makedirs(args.out, exist_ok=True)
+    base = BASE + ('-NoTLS' if args.no_native_tls else '') + ('-Diag' if args.diagnostic else '')
     if args.work:
         work = os.path.abspath(args.work)
         os.makedirs(work, exist_ok=True)
     else:
         work = tempfile.mkdtemp()
     try:
-        helper = args.helper
-        if helper:
-            if not os.path.exists(helper):
-                raise SystemExit('нет ' + helper)
-        else:
-            zig = args.zig or shutil.which('zig')
-            helper = build_helper(os.path.join(PROJECT, 'tlshelper.c'), zig,
-                                  os.path.join(work, 'libtlshelper.so'))
-        check_helper(helper)
-        info = check_server_so(args.so)
+        info = check_server_so(args.so, args.no_native_tls)
         print('libmonoserver.so: PT_TLS=%s, релокации %s' % (info['tls'], info['relocs']), flush=True)
+        helper = None
+        if not args.no_native_tls:
+            helper = args.helper
+            if helper:
+                if not os.path.exists(helper):
+                    raise SystemExit('нет ' + helper)
+            else:
+                zig = args.zig or shutil.which('zig')
+                helper = build_helper(os.path.join(PROJECT, 'tlshelper.c'), zig,
+                                      os.path.join(work, 'libtlshelper.so'))
+            check_helper(helper)
 
         def prepare(proj):
             res = os.path.join(proj, 'res')
             os.makedirs(res, exist_ok=True)
             shutil.copyfile(args.so, os.path.join(res, 'libmonoserver.so'))
-            shutil.copyfile(helper, os.path.join(res, 'libtlshelper.so'))
+            if helper:
+                shutil.copyfile(helper, os.path.join(res, 'libtlshelper.so'))
+            if args.no_native_tls:
+                open(os.path.join(res, 'monoserver-notls'), 'wb').close()
+            if args.diagnostic:
+                marker = 'monoserver-diag-notls' if args.no_native_tls else 'monoserver-diag'
+                with open(args.so, 'rb') as binary:
+                    build_id = version + ' ' + hashlib.sha256(binary.read()).hexdigest()
+                with open(os.path.join(res, marker), 'w', encoding='ascii') as marker_file:
+                    marker_file.write(build_id)
 
         wgt = load_wgt_builder()
         tpk_work = os.path.join(work, 'tpk')
@@ -197,8 +235,8 @@ def main():
 
         # Пакет без подписей: сертификат Samsung привязан к DUID телевизора,
         # его подписывает тот, кто ставит (Apps2Samsung / Tizen Studio).
-        by_name = os.path.join(args.out, '%s_%s.tpk' % (BASE, version))
-        fixed = os.path.join(args.out, BASE + '.tpk')
+        by_name = os.path.join(args.out, '%s_%s.tpk' % (base, version))
+        fixed = os.path.join(args.out, base + '.tpk')
         with zipfile.ZipFile(tpk_path) as src, zipfile.ZipFile(by_name, 'w', zipfile.ZIP_DEFLATED) as dst:
             for info in src.infolist():
                 n = info.filename
@@ -212,7 +250,7 @@ def main():
         if args.wgt:
             wgt_work = os.path.join(work, 'wgt')
             os.makedirs(wgt_work, exist_ok=True)
-            wgt.build_wgt(version, args.out, wgt_work, service=PROJECT, prepare=prepare, base=BASE)
+            wgt.build_wgt(version, args.out, wgt_work, service=PROJECT, prepare=prepare, base=base)
     finally:
         if not args.work:
             shutil.rmtree(work, ignore_errors=True)

@@ -2,12 +2,13 @@
 // когда UEP не даёт dlopen ни файла пакета, ни memfd. Загрузчик свой, поэтому
 // он не входит в link_map glibc: extern-функции ищутся через dlsym(RTLD_DEFAULT).
 //
-// Готовый libmonoserver.so (rustc, glibc 2.17) использует TLS только моделью
+// Обычный libmonoserver.so (rustc, glibc 2.17) использует TLS только моделью
 // local-dynamic: записи tls_index (R_ARM_TLS_DTPMOD32) и __tls_get_addr,
 // без R_ARM_TLS_TPOFF32/LE32. Свою статическую TLS он не делает; вместо этого
 // __tls_get_addr ведёт в tlshelper.c — там блок TLS на поток через pthread_key.
 // Сборка build-tizen40.py проверяет набор типов релокаций и падает, если он
-// вышел за пределы поддерживаемого.
+// вышел за пределы поддерживаемого. Сборка без ELF TLS грузится этим же
+// загрузчиком без TLS-помощника и без TLS-релокаций.
 //
 // Чего загрузчик НЕ умеет и на чём честно останавливается: R_ARM_TLS_TPOFF32,
 // R_ARM_TLS_LE32, IRELATIVE/COPY и незнакомые типы релокаций, отсутствие
@@ -82,27 +83,38 @@ namespace MonoServerTizen40
 
         // libm/libpthread/libdl могут быть не в глобальном пространстве имён
         // процесса .NET — поднимаем их GLOBAL, чтобы их символы видел dlsym.
-        public static void PreloadLibraries()
+        public static void PreloadLibraries(Action<string> trace)
         {
             if (preloaded) return;
             preloaded = true;
-            foreach (var name in new[] { "libm.so.6", "libpthread.so.0", "libdl.so.2" })
+            foreach (var name in new[] { "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2" })
             {
-                try { dlopen(name, RTLD_NOW | RTLD_GLOBAL); }
-                catch { }
+                trace("preload begin " + name);
+                try
+                {
+                    dlerror();
+                    var handle = dlopen(name, RTLD_NOW | RTLD_GLOBAL);
+                    trace(handle != IntPtr.Zero ? "preload ok " + name : "preload failed " + name + ": " + Marshal.PtrToStringAnsi(dlerror()));
+                }
+                catch (Exception e) { trace("preload failed " + name + ": " + e.Message); }
             }
         }
 
-        public static ElfImage Load(byte[] file, string name, int tlsGetAddrAddress, out string error)
+        public static ElfImage Load(byte[] file, string name, int tlsGetAddrAddress, Action<string> trace, out string error)
         {
             error = null;
             ElfImage img = null;
             try
             {
+                trace(name + " mmap/copy begin");
                 img = Map(file, name, tlsGetAddrAddress);
+                trace(name + " relocate begin");
                 Relocate(img);
+                trace(name + " mprotect begin");
                 Protect(img);
-                CacheFlush(img);
+                trace(name + " cacheflush begin");
+                CacheFlush(img, trace);
+                trace(name + " mapped ok");
                 Loaded.Add(img);
                 return img;
             }
@@ -305,6 +317,7 @@ namespace MonoServerTizen40
                         W32(loc, Resolve(img, sym));
                         break;
                     case 17: // R_ARM_TLS_DTPMOD32
+                        if (tlsGetAddr == 0) throw new Exception("TLS_DTPMOD32 without helper");
                         W32(loc, unchecked((int)ModuleId));
                         break;
                     case 2: // R_ARM_ABS32
@@ -312,6 +325,7 @@ namespace MonoServerTizen40
                         break;
                     case 18: // R_ARM_TLS_DTPOFF32
                     {
+                        if (tlsGetAddr == 0) throw new Exception("TLS_DTPOFF32 without helper");
                         var s = ReadSym(img, sym);
                         if (s.Shndx == 0) throw new Exception("TLS_DTPOFF32 to undefined symbol");
                         W32(loc, unchecked(s.Value + R32(loc)));
@@ -339,10 +353,12 @@ namespace MonoServerTizen40
                 return tlsGetAddr;
             }
             int addr;
-            if (dlsymCache.TryGetValue(name, out addr)) return addr;
-            dlerror();
-            addr = dlsym(IntPtr.Zero, name).ToInt32();
-            dlsymCache[name] = addr;
+            if (!dlsymCache.TryGetValue(name, out addr))
+            {
+                dlerror();
+                addr = dlsym(IntPtr.Zero, name).ToInt32();
+                dlsymCache[name] = addr;
+            }
             if (addr == 0 && s.Bind != STB_WEAK)
                 throw new Exception("unresolved symbol " + name);
             return addr;
@@ -386,20 +402,30 @@ namespace MonoServerTizen40
             return 0;
         }
 
-        public static void RunInit(ElfImage img)
+        public static void RunInit(ElfImage img, Action<string> trace)
         {
-            if (img.Init != 0) CallVoid(img.Init);
+            if (img.Init != 0)
+            {
+                trace(img.Name + " DT_INIT begin");
+                CallVoid(img.Init);
+            }
             if (img.InitArray != 0 && img.InitArraySize > 0)
             {
                 int n = img.InitArraySize / 4;
                 for (int i = 0; i < n; i++)
                 {
                     int fn = R32(img.InitArray + i * 4);
-                    if (fn != 0) CallVoid(fn);
+                    if (fn != 0)
+                    {
+                        trace(img.Name + " DT_INIT_ARRAY[" + i + "] begin");
+                        CallVoid(fn);
+                    }
                 }
             }
+            trace(img.Name + " init ok");
         }
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         delegate void VoidFn();
 
         static void CallVoid(int addr)
@@ -441,18 +467,25 @@ namespace MonoServerTizen40
             }
         }
 
-        static void CacheFlush(ElfImage img)
+        static void CacheFlush(ElfImage img, Action<string> trace)
         {
-            if (syscall_cache(SYS_cacheflush, new IntPtr(img.MapBase),
-                              new IntPtr(img.MapBase + img.MapSize), 0) != 0)
+            // LLD оставляет между PT_LOAD зазоры, которые Protect помечает PROT_NONE.
+            // Cacheflush нужен только для скопированных исполняемых инструкций.
+            foreach (var segment in img.Segments)
             {
+                if ((segment[4] & PF_X) == 0) continue;
+                int start = img.Bias + segment[1];
+                int end = start + segment[2];
+                if (syscall_cache(SYS_cacheflush, new IntPtr(start), new IntPtr(end), 0) == 0) continue;
+                int errno = Marshal.GetLastWin32Error();
                 // На всякий случай — __clear_cache от компиляторной библиотеки, если есть.
                 int fn = dlsym(IntPtr.Zero, "__clear_cache").ToInt32();
                 if (fn != 0)
                 {
                     var clear = (ClearCacheFn)Marshal.GetDelegateForFunctionPointer(new IntPtr(fn), typeof(ClearCacheFn));
-                    clear(img.MapBase, img.MapBase + img.MapSize);
+                    clear(start, end);
                 }
+                else trace(img.Name + " cacheflush: errno " + errno + "; __clear_cache unavailable");
             }
         }
 

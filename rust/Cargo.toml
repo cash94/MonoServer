@@ -5,6 +5,10 @@ edition = "2021"
 description = "MonoServer: TorrServer MatriX API on rqbit, cache in memory"
 publish = false
 
+[features]
+# Tizen 4/5: в некоторых прошивках нет доступного хранилища CA.
+tizen-webpki-roots = []
+
 # cdylib — libmonoserver.so для Tizen (на musl cargo его пропускает)
 [lib]
 name = "monoserver"

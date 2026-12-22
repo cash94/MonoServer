@@ -1,6 +1,6 @@
 [package]
 name = "monoserver-ui"
-version = "2.0.14"
+version = "2.0.15"
 edition = "2021"
 description = "Нативный экран MonoServer для Hisense VIDAA (DirectFB + менеджер приложений APM)"
 publish = false

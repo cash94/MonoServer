@@ -1,0 +1,2664 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d0e10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f3f4" media="(prefers-color-scheme: light)">
+<title>MonoServer — Tizen 3</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23151719'/%3E%3Cg fill='%23eceef0'%3E%3Crect x='6' y='7' width='5' height='18' rx='1.4'/%3E%3Crect x='21' y='7' width='5' height='18' rx='1.4'/%3E%3C/g%3E%3Crect x='13.2' y='13.2' width='5.6' height='5.6' rx='1.4' fill='%2346c97b'/%3E%3C/svg%3E">
+<!--
+  Урезанная страница MonoServer (service/web/index.html): без входа, пользователей,
+  трафика и мастер-сервера. Открывается с телефона или компьютера, не на самом ТВ.
+-->
+<style>
+/* Монохром: цвет — только у состояний (готов, качается, ошибка), у элементов
+   управления его нет. Тёмная тема по умолчанию, светлая — по настройке системы */
+:root {
+  --bg: #0d0e10; --panel: #151719; --panel2: #1d2023; --panel3: #292d31;
+  --line: rgba(255,255,255,.075); --line2: rgba(255,255,255,.17);
+  --text: #eceef0; --muted: #9ba1a8; --inv: #eceef0; --inv-text: #111315;
+  --ok: #46c97b; --part: #e5ab40; --bad: #f4706a;
+  --ok-bg: rgba(70,201,123,.14); --part-bg: rgba(229,171,64,.15); --bad-bg: rgba(244,112,106,.14);
+  --win: #30353b; --win2: #6b737d; --empty: #212428; --heap: #9aa1a9; --other: #4b5158;
+  --shade: rgba(4,5,6,.66); --shadow: 0 16px 48px rgba(0,0,0,.5);
+  --logbg: #0a0b0c; --side: 236px; --tabbar: 0px;
+  --ease: cubic-bezier(.23,1,.32,1); --drawer: cubic-bezier(.32,.72,0,1);
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f2f3f4; --panel: #ffffff; --panel2: #f0f1f3; --panel3: #e2e4e7;
+    --line: rgba(17,19,21,.09); --line2: rgba(17,19,21,.2);
+    --text: #17191b; --muted: #5a6169; --inv: #17191b; --inv-text: #ffffff;
+    --ok: #14803f; --part: #946200; --bad: #c73230;
+    --ok-bg: rgba(20,128,63,.11); --part-bg: rgba(148,98,0,.12); --bad-bg: rgba(199,50,48,.09);
+    --win: #d3d7dc; --win2: #8b949e; --empty: #e8eaec; --heap: #6b737c; --other: #b4bac1;
+    --shade: rgba(20,22,25,.42); --shadow: 0 16px 48px rgba(17,19,21,.2);
+    --logbg: #ffffff;
+    color-scheme: light;
+  }
+}
+* { box-sizing: border-box; }
+html { scrollbar-gutter: stable; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+/* Открыто окно: место под полосу прокрутки темнеет вместе со страницей */
+body { min-height: 100vh; }
+html.lock { background: #050506; }
+@media (prefers-color-scheme: light) { html.lock { background: #959698; } }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 24px; line-height: 1.2; font-weight: 650; letter-spacing: -.4px; }
+h2 { font-size: 16px; line-height: 1.35; font-weight: 620; letter-spacing: -.1px; }
+h3 { font-size: 14px; font-weight: 600; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--muted); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, a, label, select, summary { touch-action: manipulation; }
+button, nav a, .seg, .chip { -webkit-user-select: none; user-select: none; }
+svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+/* Рамка фокуса — нейтральная и только при работе с клавиатуры. Второе правило
+   старые браузеры (без :focus-visible) отбросят — у них рамка останется всегда */
+a:focus, button:focus, summary:focus, input[type=checkbox]:focus, input[type=range]:focus { outline: 2px solid var(--text); outline-offset: 2px; }
+a:focus:not(:focus-visible), button:focus:not(:focus-visible), summary:focus:not(:focus-visible), input:focus:not(:focus-visible) { outline: none; }
+.dialog:focus { outline: none; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.err-text { color: var(--bad); }
+.num { font-variant-numeric: tabular-nums; }
+.hidden { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.grow { flex: 1 1 0; min-width: 0; }
+
+/* ---------- Каркас: меню слева, на телефоне — полоса сверху и вкладки снизу ---------- */
+.side { position: fixed; top: 0; bottom: 0; left: 0; z-index: 10; width: var(--side); display: flex; flex-direction: column; padding: 18px 12px 12px; border-right: 1px solid var(--line); overflow-y: auto; }
+.brand { display: flex; align-items: center; gap: 11px; padding: 0 10px 20px; font-size: 16px; font-weight: 650; letter-spacing: -.2px; }
+.logo { width: 28px; height: 28px; flex: none; fill: currentColor; }
+#i-logo .z { opacity: .15; }
+#i-logo .p { fill: var(--ok); }
+.navg { padding: 12px 10px 5px; font-size: 12.5px; color: var(--muted); }
+.navg:first-child { padding-top: 0; }
+#nav a { display: flex; align-items: center; gap: 11px; height: 40px; padding: 0 10px; margin-bottom: 2px; border-radius: 10px; color: var(--muted); font-weight: 520; text-decoration: none; transition: background-color .12s, color .12s; }
+#nav a.on { background: var(--panel3); color: var(--text); }
+#nav a .cnt { margin-left: auto; min-width: 22px; padding: 0 6px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-size: 12px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+#nav a .cnt:empty { display: none; }
+.side-foot { margin-top: auto; padding-top: 16px; }
+.srv { display: block; width: 100%; padding: 11px 12px; border: 0; border-radius: 12px; background: var(--panel2); text-align: left; cursor: pointer; transition: background-color .12s; }
+.srv b { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.srv span.muted { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.dot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--ok); }
+.dot.bad { background: var(--bad); }
+.dot.off { background: var(--muted); }
+.side-foot .btn { width: 100%; margin-top: 8px; justify-content: flex-start; }
+.topbar, .tabbar { display: none; }
+main { display: block; margin-left: var(--side); padding: 26px 32px 40px; }
+section { display: none; max-width: 1280px; margin: 0 auto; }
+#tab-torrents { max-width: 1680px; }
+section.on { display: block; }
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; min-height: 40px; margin-bottom: 20px; }
+.head .sub { color: var(--muted); font-variant-numeric: tabular-nums; }
+.head .right { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+
+/* ---------- Кнопки и поля ---------- */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 15px; border: 0; border-radius: 10px; background: var(--panel3); color: var(--text); font-weight: 550; line-height: 1.2; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background-color .12s, transform .14s var(--ease), opacity .12s; }
+.btn svg.i { width: 18px; height: 18px; }
+.btn.primary { background: var(--inv); color: var(--inv-text); }
+.btn.ghost { background: transparent; }
+.btn.small { min-height: 34px; padding: 0 12px; border-radius: 9px; font-size: 13.5px; }
+.btn.danger { color: var(--bad); }
+.btn.danger.primary { background: var(--bad); color: #fff; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn:active:not(:disabled), .tab:active, .xb:active { transform: scale(.97); }
+.xb { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; transition: background-color .12s, color .12s, transform .14s var(--ease); }
+input[type=text], input[type=search], input[type=url], input[type=number], input[type=password], input:not([type]), select, textarea { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid transparent; border-radius: 10px; background: var(--panel2); transition: border-color .12s, background-color .12s; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: .8; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--line2); background: var(--panel3); }
+.card input[type=text], .card input:not([type]), .card input[type=number], .card select { background: var(--panel2); }
+input.invalid { border-color: var(--bad) !important; }
+input[type=number] { -moz-appearance: textfield; font-variant-numeric: tabular-nums; }
+input[type=number]::-webkit-inner-spin-button { display: none; }
+input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; }
+textarea { display: block; resize: vertical; min-height: 64px; font-family: var(--mono); font-size: 13px; line-height: 1.45; word-break: break-all; }
+select { -webkit-appearance: none; -moz-appearance: none; appearance: none; padding-right: 34px; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23858c94' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 12px center !important; cursor: pointer; }
+select option { background: var(--panel); color: var(--text); }
+.search { position: relative; }
+.search svg.i { position: absolute; left: 12px; top: 50%; width: 17px; height: 17px; margin-top: -8.5px; color: var(--muted); pointer-events: none; }
+.search input { padding-left: 37px; }
+.unit { position: relative; display: block; }
+.unit input { padding-right: 54px; }
+.unit i { position: absolute; right: 12px; top: 0; line-height: 40px; font-style: normal; color: var(--muted); pointer-events: none; }
+/* Переключатель и галочка */
+.sw { -webkit-appearance: none; -moz-appearance: none; appearance: none; position: relative; flex: none; width: 42px; height: 26px; margin: 0; border-radius: 13px; background: var(--panel3); box-shadow: inset 0 0 0 1px var(--line2); cursor: pointer; transition: background-color .16s; }
+.sw:before { content: ''; position: absolute; top: 4px; left: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform .18s var(--ease), background-color .16s; }
+.sw:checked { background: var(--inv); box-shadow: none; }
+.sw:checked:before { background: var(--inv-text); transform: translateX(16px); }
+.ck { -webkit-appearance: none; -moz-appearance: none; appearance: none; flex: none; width: 20px; height: 20px; margin: 0; border: 1.5px solid var(--muted); border-radius: 6px; background: transparent center/14px no-repeat; cursor: pointer; }
+.ck:checked { border-color: var(--inv); background-color: var(--inv); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23111315' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 7.4 2.7 2.7L11 4.4'/%3E%3C/svg%3E"); }
+@media (prefers-color-scheme: light) { .ck:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 7.4 2.7 2.7L11 4.4'/%3E%3C/svg%3E"); } }
+.opt { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; cursor: pointer; }
+/* Ползунок: дорожка своя, --p — доля 0…1. Ширину ничто снаружи не меняет */
+input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 32px; margin: 0; padding: 0; background: transparent; cursor: pointer; --p: 0; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(var(--text), var(--text)) 0 0 / calc(10px + (100% - 20px) * var(--p)) 100% no-repeat var(--panel3); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--panel3); }
+input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--text); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 4px var(--panel); }
+input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 4px var(--panel); }
+.seg { display: inline-flex; max-width: 100%; padding: 3px; border-radius: 11px; background: var(--panel2); overflow-x: auto; scrollbar-width: none; }
+.seg::-webkit-scrollbar { display: none; }
+.seg button { flex: none; min-height: 34px; padding: 0 13px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13.5px; font-weight: 550; cursor: pointer; transition: color .12s; }
+.seg button.on { background: var(--panel3); color: var(--text); }
+.fld { display: block; min-width: 0; font-size: 13px; color: var(--muted); }
+.fld > span:first-child { display: block; margin-bottom: 6px; font-weight: 520; }
+.fld input, .fld select, .fld textarea { color: var(--text); font-size: 14px; }
+.fld textarea { font-size: 13px; }
+.fld small { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.4; }
+.fld small.warn { color: var(--part); }
+.fld + .fld, .fld-row, .fld-row + .fld, .fld + .switch-row { margin-top: 15px; }
+.fld-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 14px; }
+.fld-row .fld { margin-top: 0; }
+.withbtn { display: flex; gap: 8px; }
+
+/* ---------- Карточки-блоки, строки, таблицы ---------- */
+.card { padding: 18px 20px; margin-bottom: 14px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); }
+.card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 14px; }
+.card-head .muted { font-variant-numeric: tabular-nums; }
+.card-head .right { margin-left: auto; }
+.note { max-width: 78ch; color: var(--muted); }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.switch-row { display: flex; align-items: flex-start; gap: 16px; padding: 14px 0; cursor: pointer; }
+.switch-row + .switch-row { border-top: 1px solid var(--line); }
+.switch-row > span { flex: 1 1 0; min-width: 0; color: var(--text); }
+.switch-row b { font-weight: 560; }
+.switch-row small { display: block; max-width: 78ch; margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.pill { display: inline-block; padding: 0 9px; border-radius: 999px; background: var(--panel3); color: var(--muted); font-size: 12.5px; font-weight: 550; line-height: 23px; white-space: nowrap; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.pill.warn { background: var(--part-bg); color: var(--part); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.pill.info { color: var(--text); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+th:last-child, td:last-child { padding-right: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+th { padding-top: 0; color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+td.num, th.num { text-align: right; white-space: nowrap; }
+td small { display: block; font-size: 12.5px; color: var(--muted); }
+.brk { word-break: break-word; overflow-wrap: anywhere; }
+.cut { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { padding: 44px 16px; text-align: center; color: var(--muted); }
+.empty b { display: block; margin-bottom: 4px; color: var(--text); font-size: 16px; font-weight: 600; }
+.empty .btn { margin-top: 16px; }
+td.empty { padding: 26px 0; }
+.meter { display: block; height: 6px; border-radius: 3px; background: var(--empty); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--text); }
+.kv { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 9px 20px; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tok { padding: 10px 12px; margin: 10px 0; border-radius: 10px; background: var(--panel2); font-family: var(--mono); font-size: 13px; word-break: break-all; }
+
+/* ---------- Торренты ---------- */
+.tools { display: flex; align-items: center; gap: 8px; margin-bottom: 20px; }
+.tools .search { flex: 1 1 0; min-width: 0; max-width: 420px; }
+.tools select { width: 220px; }
+.tgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 24px 16px; }
+.tgrid > .empty { grid-column: 1 / -1; }
+.tcard { min-width: 0; }
+.tpw { position: relative; }
+/* Пропорция 2:3 — отступом: aspect-ratio в Chrome 66 нет */
+.tposter { position: relative; display: block; width: 100%; height: 0; padding: 150% 0 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--panel2); cursor: pointer; }
+.pimg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 46px; font-weight: 650; }
+.pimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tposter:after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); background: rgba(0,0,0,0); transition: background-color .15s; }
+.chip { position: absolute; top: 8px; left: 8px; max-width: calc(100% - 16px); display: flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 999px; background: rgba(12,13,15,.8); color: #fff; font-size: 12.5px; font-weight: 600; line-height: 25px; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.chip .dot { background: #46c97b; }
+.chip.warn .dot { background: #e5ab40; }
+.chip.idle .dot { background: #9ba1a8; }
+/* Кто смотрит — прямо на постере */
+.tcard .watch { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 7px; padding: 34px 10px 11px; border-radius: 0 0 12px 12px; background: linear-gradient(rgba(8,9,10,0), rgba(8,9,10,.88) 62%); color: #fff; font-size: 13px; font-weight: 600; line-height: 1.3; pointer-events: none; }
+.tcard .watch svg.i { width: 17px; height: 17px; color: #5fdc93; }
+.tcard .watch span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tcard .watch em { flex: none; margin-left: auto; font-style: normal; }
+.tcache { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0 0 12px 12px; overflow: hidden; background: rgba(0,0,0,.5); pointer-events: none; }
+.tcache i { display: block; height: 100%; background: #46c97b; }
+.tplay { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: #fff; color: #111315; opacity: 0; transform: scale(.94); transition: opacity .15s, transform .15s var(--ease); }
+.tplay svg.i { width: 24px; height: 24px; }
+.tplay:focus { opacity: 1; transform: none; }
+.tsel { position: absolute; top: 0; right: 0; display: flex; padding: 9px; opacity: 0; cursor: pointer; }
+.tsel .ck { width: 24px; height: 24px; border-color: #fff; background-color: rgba(12,13,15,.62); }
+.tsel .ck:checked { border-color: #fff; background-color: #fff; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23111315' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3 7.4 2.7 2.7L11 4.4'/%3E%3C/svg%3E"); }
+.tsel .ck:focus, .tcard.sel .tsel, .tgrid.selecting .tsel { opacity: 1; }
+.tcard.sel .tposter:after { background: rgba(0,0,0,.42); box-shadow: inset 0 0 0 3px var(--text); }
+.tgrid.selecting .tplay { display: none; }
+.tinfo { display: grid; grid-template-columns: minmax(0,1fr) auto; margin-top: 9px; }
+.ttitle { min-width: 0; max-height: 2.7em; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; cursor: pointer; }
+.tmore { width: 32px; height: 32px; margin: -5px -8px 0 0; }
+.tline { grid-column: 1 / -1; color: var(--muted); font-size: 13px; line-height: 1.45; min-height: 1.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tline + .tline { font-size: 12.5px; }
+.sk .tposter, .sk .tline { background: var(--panel2); }
+.sk .tline { height: 14px; min-height: 0; margin-top: 10px; border-radius: 5px; }
+.selbar { position: fixed; left: calc(50% + var(--side) / 2); bottom: 24px; z-index: 12; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 24px); padding: 8px 8px 8px 18px; border-radius: 14px; background: var(--panel3); box-shadow: var(--shadow); transform: translate(-50%, 90px); visibility: hidden; transition: transform .22s var(--ease), visibility 0s .22s; }
+.selbar.on { transform: translate(-50%, 0); visibility: visible; transition: transform .26s var(--ease), visibility 0s; }
+.selbar b { margin-right: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.selbar .btn { background: var(--panel2); }
+
+/* ---------- Окна: по центру, на телефоне выезжают снизу ---------- */
+.modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 20; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--shade); opacity: 0; visibility: hidden; transition: opacity .16s ease, visibility 0s .2s; }
+.modal.on { opacity: 1; visibility: visible; transition: opacity .2s ease, visibility 0s; }
+.dialog { display: flex; flex-direction: column; width: 100%; max-width: 620px; max-height: 100%; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); transform: scale(.97); transition: transform .18s var(--ease); }
+.modal.on .dialog { transform: none; transition: transform .24s var(--ease); }
+.dialog.wide { max-width: 860px; }
+.dialog.slim { max-width: 440px; }
+.dlg-head { display: flex; align-items: center; gap: 12px; flex: none; padding: 16px 16px 14px 22px; }
+.dlg-head h2 { flex: 1 1 0; min-width: 0; font-size: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.dlg-body { flex: 1 1 auto; min-height: 0; padding: 2px 22px 22px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.dlg-foot { display: flex; align-items: center; justify-content: flex-end; flex: none; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--line); }
+.dlg-foot .grow { font-size: 13px; }
+.ask-list { margin: 12px 0 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto; }
+.ask-list li { padding: 6px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ask-list li + li { border-top: 1px solid var(--line); }
+#ask-field { margin-top: 16px; }
+.menu-bg { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 30; display: none; }
+.menu-bg.on { display: block; }
+.menu { position: fixed; min-width: 224px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 14px; background: var(--panel2); border: 1px solid var(--line2); box-shadow: var(--shadow); }
+.menu .mt { display: none; }
+.menu a, .menu button, .more-list a, .more-list button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--text); font-weight: 520; text-align: left; text-decoration: none; cursor: pointer; }
+.menu svg.i, .more-list svg.i { width: 19px; height: 19px; color: var(--muted); }
+.menu .danger, .menu .danger svg.i { color: var(--bad); }
+.toast { position: fixed; left: calc(50% + var(--side) / 2); bottom: 24px; z-index: 40; max-width: 520px; padding: 12px 18px; border-radius: 12px; background: var(--inv); color: var(--inv-text); font-weight: 550; box-shadow: var(--shadow); transform: translate(-50%, 24px); opacity: 0; visibility: hidden; transition: transform .2s ease, opacity .2s ease, visibility 0s .2s; overflow-wrap: anywhere; }
+.toast.on { transform: translate(-50%, 0); opacity: 1; visibility: visible; transition: transform .3s var(--ease), opacity .2s ease, visibility 0s; }
+.toast.err { background: var(--bad); color: #fff; }
+@media (prefers-color-scheme: dark) { .toast.err, .btn.danger.primary { color: #1b0706; } }
+#tip { position: fixed; z-index: 35; display: none; padding: 6px 10px; border-radius: 8px; background: var(--inv); color: var(--inv-text); font-size: 13px; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+
+/* Окно добавления и окно торрента */
+.add-grid { display: grid; grid-template-columns: 136px minmax(0,1fr); gap: 22px; align-items: start; }
+.pv { position: relative; height: 0; padding-top: 150%; border-radius: 12px; overflow: hidden; background: var(--panel2); }
+.pv-note { margin-top: 8px; color: var(--muted); font-size: 12.5px; line-height: 1.35; text-align: center; }
+.dt-top { display: grid; grid-template-columns: 150px minmax(0,1fr); gap: 22px; align-items: start; }
+.dt-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 14px; }
+.dt-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px 16px; margin: 0 0 14px; }
+.dt-nums dt { color: var(--muted); font-size: 12.5px; }
+.dt-nums dd { margin: 0; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dt-hash { margin: 6px 0 14px; color: var(--muted); word-break: break-all; }
+.dt-sec { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.dt-sec > .card-head { margin-bottom: 10px; }
+.vlist, .flist, .utlist { margin: 0; padding: 0; list-style: none; }
+.vlist li { display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+.vlist li + li { border-top: 1px solid var(--line); }
+.vlist .who { flex: 1 1 0; min-width: 0; }
+.vlist .who b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.vlist .who small { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vlist .rate { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
+.vlist .rate small { display: block; color: var(--muted); font-size: 12.5px; }
+.flist li { display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+.flist li + li { border-top: 1px solid var(--line); }
+.flist .fname { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.flist .fname small { display: block; color: var(--muted); font-size: 12.5px; }
+.flist .facts { display: flex; flex: none; gap: 6px; }
+
+/* ---------- Кэш ---------- */
+.live { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.sum-title { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 0; }
+.tile { min-width: 0; padding: 2px 20px; border-left: 1px solid var(--line); }
+.tile:first-child { padding-left: 0; border-left: 0; }
+.tile .k { color: var(--muted); font-size: 13px; }
+.tile .v { font-size: 24px; font-weight: 650; line-height: 1.35; letter-spacing: -.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.tile .v small { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--muted); }
+.tile .s { color: var(--muted); font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.tile .meter { margin-top: 7px; }
+.sum-foot { margin-top: 16px; font-size: 13px; }
+.cols { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 14px; align-items: start; }
+.rd + .rd { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.rd-head { display: flex; align-items: center; gap: 10px; }
+.rd-name { flex: 1 1 0; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track { position: relative; height: 10px; margin: 11px 0; border-radius: 5px; background: var(--empty); overflow: hidden; }
+.track i { position: absolute; top: 0; bottom: 0; }
+.track .t-win { background: var(--win2); }
+.track .t-ok { background: var(--ok); }
+.track .t-pos { width: 3px; margin-left: -1px; background: var(--text); }
+.rd-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.rd-nums b { display: block; font-size: 16px; font-weight: 620; }
+.rd-foot { margin-top: 8px; font-size: 12.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 13px; }
+.legend i { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+.legend i.ring { background: none; box-shadow: inset 0 0 0 2px var(--text); }
+canvas { display: block; width: 100%; }
+.map-cap { margin: 14px 0 7px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.map-info { min-height: 1.5em; margin-top: 12px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+details summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+details summary::-webkit-details-marker { display: none; }
+details summary svg.i { width: 18px; height: 18px; color: var(--muted); transition: transform .16s var(--ease); }
+details[open] summary svg.i { transform: rotate(90deg); }
+.diag-kv { margin-top: 16px; grid-template-columns: minmax(150px, auto) minmax(0,1fr); }
+.diag-kv dd { text-align: left; }
+.tr-line { margin-bottom: 6px; }
+.tr-line span { display: block; }
+
+/* ---------- Журнал ---------- */
+#tab-log.on { display: flex; flex-direction: column; height: calc(100vh - 66px); height: calc(100dvh - 66px); min-height: 380px; }
+#tab-log .head { flex: none; }
+.logtools { display: flex; align-items: center; flex: none; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 12px; }
+.logtools .search { flex: 1 1 240px; max-width: 460px; }
+#log { flex: 1 1 0; min-height: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--logbg); overflow: auto; overscroll-behavior: contain; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+#log .l-err { color: var(--bad); }
+#log .l-warn { color: var(--part); }
+#log .l-http { color: var(--muted); }
+#log .l-peer { color: var(--ok); }
+#log mark { border-radius: 3px; background: var(--inv); color: var(--inv-text); }
+#log-status { flex: none; margin-top: 10px; font-size: 13px; }
+
+/* ---------- Настройки ---------- */
+#tab-settings { max-width: 860px; }
+.set-group > h2 { margin-bottom: 2px; }
+.srow { display: grid; grid-template-columns: minmax(0,1fr) 300px; align-items: center; gap: 8px 32px; padding: 15px 0; }
+.srow + .srow { border-top: 1px solid var(--line); }
+.srow.last, .set-group .srow:last-child { padding-bottom: 0; }
+.srow.bool { grid-template-columns: minmax(0,1fr) auto; cursor: pointer; }
+.srow label, .srow .lb { font-weight: 560; }
+.srow small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; line-height: 1.45; font-weight: 400; }
+.srow small.err { color: var(--bad); }
+.srow .ctl { min-width: 0; }
+/* Ползунок и значение — в сетке с постоянными колонками: текст меняется, ширина нет */
+.rng { display: grid; grid-template-columns: minmax(0,1fr) 118px; align-items: center; gap: 14px; }
+.rng output { text-align: right; line-height: 1.3; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rng output small { margin: 0; font-size: 12.5px; }
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.presets button { min-height: 32px; padding: 0; border: 0; border-radius: 8px; background: var(--panel2); color: var(--muted); font-size: 13px; font-weight: 550; cursor: pointer; font-variant-numeric: tabular-nums; }
+.presets button.on { background: var(--panel3); color: var(--text); }
+/* Как кэш поделится: позади, вперёд, предзагрузка */
+.viz { margin: 14px 0 6px; padding: 16px; border-radius: 12px; background: var(--panel2); }
+.viz-bar { position: relative; height: 26px; border-radius: 7px; background: var(--win2); overflow: hidden; }
+.viz-bar i { position: absolute; top: 0; bottom: 0; }
+.viz-back { left: 0; background: var(--other); }
+.viz-pre { background: var(--ok); }
+.viz-pos { width: 3px; margin-left: -1px; background: var(--text); }
+.viz .legend { margin-top: 12px; }
+.viz .legend span { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.viz .legend b { display: inline-block; min-width: 5.2em; color: var(--text); font-weight: 600; }
+.savebar { position: sticky; bottom: 20px; z-index: 5; display: flex; align-items: center; gap: 8px; padding: 9px 9px 9px 18px; border-radius: 14px; background: var(--panel3); box-shadow: var(--shadow); opacity: 0; transform: translateY(16px); visibility: hidden; transition: opacity .16s ease, transform .2s var(--ease), visibility 0s .2s; }
+.savebar.on { opacity: 1; transform: none; visibility: visible; transition: opacity .16s ease, transform .24s var(--ease), visibility 0s; }
+.savebar .btn:not(.primary) { background: var(--panel2); }
+
+/* ---------- Окно «Сервер» ---------- */
+.mem-big { font-size: 34px; font-weight: 680; line-height: 1.15; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.membar { display: flex; height: 12px; margin: 14px 0; border-radius: 6px; background: var(--empty); overflow: hidden; }
+.membar i { display: block; height: 100%; }
+.mrow { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 0 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.mrow .k { font-weight: 560; }
+.mrow .k i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 3px; }
+.mrow .v { font-weight: 620; font-variant-numeric: tabular-nums; }
+.mrow .h { grid-column: 1 / -1; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.gc-line { margin-top: 8px; color: var(--muted); font-size: 13px; }
+
+.show-sm, .brk2 { display: none; }
+@media (hover: hover) {
+  a:hover { text-decoration-color: currentColor; }
+  #nav a:hover { color: var(--text); background: var(--panel2); }
+  #nav a.on:hover { background: var(--panel3); }
+  .srv:hover, .xb:hover, .presets button:hover { background: var(--panel3); color: var(--text); }
+  .btn:hover { background: var(--win); }
+  .btn.ghost:hover { background: var(--panel2); }
+  .btn.primary:hover { background: var(--inv); opacity: .88; }
+  .btn.danger.primary:hover { background: var(--bad); opacity: .88; }
+  .seg button:hover { color: var(--text); }
+  .tcard:hover .tposter:after { background: rgba(0,0,0,.34); }
+  .tcard:hover .tplay { opacity: 1; transform: none; }
+  .tplay:hover { transform: scale(1.05) !important; }
+  .tcard:hover .tsel { opacity: 1; }
+  .menu a:hover, .menu button:hover, .more-list a:hover, .more-list button:hover { background: var(--panel3); }
+}
+@media (hover: none) { .tplay { display: none; } }
+
+/* ---------- Узкое меню: значок и подпись ---------- */
+@media (max-width: 1099px) and (min-width: 701px) {
+  :root { --side: 104px; }
+  .side { padding: 16px 8px 10px; }
+  .brand { justify-content: center; padding: 0 0 16px; }
+  .brand span, .navg, .srv span.muted { display: none; }
+  #nav a { position: relative; flex-direction: column; justify-content: center; gap: 4px; height: 58px; padding: 0 2px; font-size: 11.5px; line-height: 1.2; text-align: center; }
+  #nav a .cnt { position: absolute; top: 5px; right: 16px; min-width: 18px; padding: 0 4px; line-height: 17px; font-size: 11px; background: var(--ok); color: var(--panel); }
+  .srv { padding: 10px 4px; }
+  .srv b { flex-direction: column; gap: 6px; font-size: 12px; }
+  .side-foot .btn { justify-content: center; padding: 0; font-size: 12.5px; }
+  .side-foot .btn svg { display: none; }
+  main { padding: 22px 22px 36px; }
+  .cols { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .tiles { grid-template-columns: 1fr 1fr; gap: 18px 0; }
+  .tile:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .node-f { grid-template-columns: 1fr 1fr; }
+  .hide-md { display: none; }
+}
+
+/* ---------- Плеер ---------- */
+#pl-modal { padding: 0; background: #000; }
+#pl-modal .dialog { position: relative; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; background: #000; color: #fff; overflow: hidden; transform: none; transition: none; }
+#pl-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; }
+.pl-top, .pl-hud { position: absolute; left: 0; right: 0; z-index: 2; padding: 16px 24px; transition: opacity .2s ease; }
+.pl-top { top: 0; display: flex; align-items: flex-start; gap: 12px; padding-top: calc(16px + env(safe-area-inset-top, 0px)); padding-bottom: 48px; background: linear-gradient(rgba(0,0,0,.72), transparent); pointer-events: none; }
+.pl-top .xb { pointer-events: auto; }
+.pl-name { flex: 1 1 0; min-width: 0; padding-top: 6px; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.pl-name small { display: block; color: rgba(255,255,255,.66); font-size: 13px; font-weight: 500; }
+.pl-hud { bottom: 0; padding-top: 56px; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, rgba(0,0,0,.78)); }
+.pl-time { display: flex; align-items: center; gap: 14px; font-size: 14px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.pl-row { display: flex; align-items: center; margin-top: 8px; }
+.pl-row > div { display: flex; align-items: center; gap: 6px; }
+.pl-side { flex: 1 1 0; }
+.pl-side.r { justify-content: flex-end; }
+#pl-modal .xb { width: 44px; height: 44px; border-radius: 50%; color: #fff; }
+#pl-modal .xb svg.i { width: 24px; height: 24px; }
+#pl-modal .xb:disabled { opacity: .3; cursor: default; }
+#pl-modal .xb.on, #pl-modal .xb.pl-play { background: rgba(255,255,255,.16); }
+#pl-modal .xb.pl-play { width: 56px; height: 56px; margin: 0 6px; }
+#pl-modal .xb.pl-play svg.i { width: 28px; height: 28px; }
+#pl-modal .btn { background: rgba(255,255,255,.16); color: #fff; }
+#pl-modal .btn.primary { background: #fff; color: #111315; }
+#pl-modal a:focus, #pl-modal button:focus, #pl-modal input:focus { outline-color: #fff; }
+/* Полоса с тремя цветами: просмотрено, загружено, остальное */
+#pl-modal .pl-range { height: 24px; --p: 0%; --b: 0%; }
+#pl-modal #pl-seek { flex: 1 1 0; width: auto; min-width: 0; }
+#pl-modal #pl-vol { width: 92px; margin-right: 8px; }
+#pl-modal .pl-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--p), rgba(255,255,255,.5) var(--p), rgba(255,255,255,.5) var(--b), rgba(255,255,255,.24) var(--b)); }
+#pl-modal .pl-range::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--p), rgba(255,255,255,.5) var(--p), rgba(255,255,255,.5) var(--b), rgba(255,255,255,.24) var(--b)); }
+#pl-modal .pl-range::-moz-range-progress { background: none; }
+#pl-modal .pl-range::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; background: #fff; box-shadow: none; }
+#pl-modal .pl-range::-moz-range-thumb { width: 14px; height: 14px; background: #fff; box-shadow: none; }
+.pl-mid { position: absolute; top: 50%; left: 50%; z-index: 1; display: none; width: 440px; max-width: calc(100% - 48px); text-align: center; transform: translate(-50%, -50%); pointer-events: none; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+.pl-mid.on { display: block; }
+.pl-mid.err { z-index: 3; padding: 22px; border-radius: 16px; background: rgba(20,22,25,.94); text-shadow: none; pointer-events: auto; }
+.pl-spin { width: 44px; height: 44px; margin: 0 auto 12px; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: plspin .9s linear infinite; }
+.pl-mid.err .pl-spin, .pl-mid:not(.err) .pl-acts { display: none; }
+@keyframes plspin { to { transform: rotate(360deg); } }
+.pl-acts { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.pl-subs { position: absolute; left: 5%; right: 5%; bottom: 5%; z-index: 1; text-align: center; font-size: clamp(17px, 2.6vw, 40px); font-weight: 600; line-height: 1.3; white-space: pre-line; text-shadow: 0 0 4px #000, 0 1px 3px #000, 0 0 8px rgba(0,0,0,.7); pointer-events: none; transition: bottom .2s ease; }
+.dialog:not(.idle) .pl-subs { bottom: 158px; }
+.pl-menu { position: absolute; right: 24px; bottom: 134px; z-index: 4; display: none; width: 340px; max-width: calc(100% - 28px); max-height: calc(100% - 210px); padding: 8px; overflow-y: auto; border-radius: 14px; background: rgba(24,26,29,.97); box-shadow: 0 16px 48px rgba(0,0,0,.5); }
+.pl-menu.on { display: block; }
+.pl-menu h3 { padding: 8px 12px 4px; color: rgba(255,255,255,.6); font-size: 13px; }
+.pl-menu p { padding: 6px 12px 10px; color: rgba(255,255,255,.66); }
+.pl-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 9px; background: none; color: #fff; text-align: left; cursor: pointer; }
+.pl-menu button:before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.pl-menu button.on:before { background: #fff; }
+.pl-menu button:disabled { opacity: .45; cursor: default; }
+.idle .pl-top, .idle .pl-hud { opacity: 0; pointer-events: none; }
+.idle .pl-top .xb { pointer-events: none; }
+.dialog.idle { cursor: none; }
+@media (hover: hover) { #pl-modal .xb:hover:not(:disabled), .pl-menu button:hover:not(:disabled) { background: rgba(255,255,255,.12); color: #fff; } }
+
+/* ---------- Телефон ---------- */
+@media (max-width: 700px) {
+  :root { --side: 0px; --tabbar: calc(58px + env(safe-area-inset-bottom, 0px)); }
+  html { scrollbar-gutter: auto; }
+  .side { display: none; }
+  .topbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px; min-height: 54px; padding: env(safe-area-inset-top, 0px) 8px 0 16px; background: var(--bg); }
+  .topbar .logo { width: 24px; height: 24px; }
+  .topbar b { flex: 1 1 0; min-width: 0; font-size: 19px; font-weight: 650; letter-spacing: -.3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--muted); font-size: 13.5px; font-weight: 550; font-variant-numeric: tabular-nums; }
+  .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; height: var(--tabbar); padding: 0 4px env(safe-area-inset-bottom, 0px); background: var(--panel); border-top: 1px solid var(--line); }
+  .tab { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 11.5px; font-weight: 550; line-height: 1.2; text-decoration: none; transition: transform .14s var(--ease); }
+  .tab svg.i { width: 23px; height: 23px; }
+  .tab.on { color: var(--text); }
+  .tab.on svg.i { stroke-width: 2.1; }
+  main { margin: 0; padding: 6px 14px calc(var(--tabbar) + 24px); }
+  .head { min-height: 0; margin-bottom: 14px; gap: 8px; }
+  .head h1 { display: none; }
+  .head .right { width: 100%; margin: 0; }
+  .head .right .btn { flex: 1 1 auto; }
+  .hide-sm { display: none !important; }
+  .show-sm { display: inline; } .xb.show-sm { display: flex; }
+  .btn, input[type=text], input[type=search], input[type=url], input[type=number], input[type=password], input:not([type]), select { min-height: 44px; }
+  .btn.small { min-height: 40px; }
+  input[type=text], input[type=search], input[type=url], input[type=number], input[type=password], input:not([type]), select, textarea, .fld input, .fld select, .fld textarea { font-size: 16px; }
+  .unit i { line-height: 44px; }
+  .xb { width: 44px; height: 44px; }
+  .seg { display: flex; }
+  .seg button { flex: 1 0 auto; min-height: 38px; padding: 0 11px; }
+  .card { padding: 16px; margin-bottom: 12px; }
+  .tools { flex-wrap: wrap; margin-bottom: 16px; }
+  .tools .search { flex: 1 1 0; max-width: none; order: 1; }
+  .tools #add-open { width: 44px; padding: 0; order: 2; }
+  .tools select { flex: 1 1 0; width: auto; min-width: 0; }
+  .tools .brk2 { display: block; flex: 0 0 100%; height: 0; margin-top: -8px; order: 3; }
+  .tools select, .tools #sel-mode { order: 4; }
+  .tgrid { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 18px 12px; }
+  .tmore { width: 40px; height: 40px; margin: -9px -11px -6px 0; }
+  .selbar { left: 10px; right: 10px; bottom: calc(var(--tabbar) + 10px); max-width: none; padding: 7px 7px 7px 16px; transform: translateY(140px); }
+  .selbar.on { transform: none; }
+  .selbar b { flex: 1 1 0; }
+  /* Плеер */
+  .pl-top, .pl-hud { padding-left: 14px; padding-right: 14px; }
+  .pl-row > div { gap: 0; }
+  .pl-row { justify-content: space-between; }
+  .pl-side, .pl-side.r { flex: 0 1 auto; }
+  .pl-side:empty, #pl-vol, #pl-mute { display: none; }
+  .pl-menu { right: 14px; }
+  .toast { left: 14px; right: 14px; bottom: calc(var(--tabbar) + 12px); max-width: none; transform: translateY(24px); text-align: center; }
+  .toast.on { transform: none; }
+  /* Окна — листом снизу */
+  .modal { align-items: flex-end; padding: 0; transition: opacity .2s ease, visibility 0s .26s; }
+  .dialog, .dialog.wide, .dialog.slim { max-width: none; max-height: calc(100% - 40px); border: 0; border-radius: 20px 20px 0 0; transform: translateY(100%); transition: transform .24s var(--drawer); }
+  .modal.on .dialog { transition: transform .36s var(--drawer); }
+  .dialog.drag { transition: none !important; }
+  .dlg-head { position: relative; padding: 20px 8px 10px 18px; touch-action: none; }
+  .dlg-head:before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: var(--panel3); }
+  .dlg-body { padding: 2px 18px calc(20px + env(safe-area-inset-bottom, 0px)); }
+  .dlg-foot { flex-wrap: wrap; padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px)); }
+  .dlg-foot .grow:empty { display: none; }
+  .dlg-foot .grow { flex: 1 0 100%; }
+  .dlg-foot .btn { flex: 1 1 0; }
+  .menu-bg.on { background: var(--shade); }
+  .menu { top: auto !important; left: 0 !important; right: 0; bottom: 0; max-width: none; padding: 14px 10px calc(12px + env(safe-area-inset-bottom, 0px)); border: 0; border-radius: 20px 20px 0 0; background: var(--panel); animation: up .3s var(--drawer); }
+  .menu .mt { display: block; padding: 4px 12px 10px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu a, .menu button, .more-list a, .more-list button { min-height: 50px; font-size: 16px; }
+  .more-list { margin: 0 -12px; }
+  .add-grid { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .add-pv-box { display: none; }
+  .dt-top { grid-template-columns: 96px minmax(0,1fr); gap: 16px; }
+  .dt-nums { grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .flist li { flex-wrap: wrap; }
+  .flist .fname { flex-basis: 100%; }
+  .flist .facts { width: 100%; }
+  .flist .facts .btn { flex: 1 1 0; }
+  .cols { grid-template-columns: minmax(0,1fr); gap: 0; }
+  .tiles { grid-template-columns: 1fr 1fr; gap: 16px 0; }
+  .tile { padding: 0 0 0 14px; }
+  .tile:nth-child(odd) { padding: 0 14px 0 0; border-left: 0; }
+  .tile .v { font-size: 21px; }
+  .node-head h3 { flex: 1 1 0; min-width: 0; } .node-st { order: 5; flex: 0 0 100%; }
+  .ub .row > .grow { flex-basis: 100%; } .ub .row > .grow ~ .btn { flex: 1 1 0; }
+  #set-def { flex: none; width: auto; margin-left: auto; padding: 0 4px; color: var(--muted); }
+  .kv { gap: 8px 14px; }
+  .diag-kv { grid-template-columns: minmax(0,1fr); gap: 2px; }
+  .diag-kv dt { margin-top: 10px; }
+  #tab-log.on { height: calc(100vh - 54px - 58px - 24px); height: calc(100dvh - 54px - env(safe-area-inset-top, 0px) - var(--tabbar) - 18px); min-height: 320px; }
+  #tab-log .head { margin-bottom: 8px; }
+  .logtools { gap: 0 18px; margin-bottom: 8px; }
+  .logtools .search { flex-basis: 100%; }
+  #log { padding: 10px 12px; font-size: 12px; }
+  #log-status { margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srow:not(.bool) { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .rng { grid-template-columns: minmax(0,1fr) 104px; }
+  .presets button { min-height: 40px; }
+  .viz { padding: 14px; }
+  .viz .legend { display: grid; grid-template-columns: 1fr; }
+  .savebar { position: fixed; left: 10px; right: 10px; bottom: calc(var(--tabbar) + 10px); z-index: 12; }
+  .savebar .btn { padding: 0 13px; }
+  .metrics { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .metric { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding: 12px 16px; }
+  .metric .v { grid-row: 1 / 3; grid-column: 2; margin: 0; font-size: 21px; }
+  .chart .plot { height: 160px; margin-right: 60px; }
+  .chart .axis { margin-right: 60px; }
+  .node-f { grid-template-columns: minmax(0,1fr); }
+  .limit { max-width: none; }
+  /* Таблица — карточками: подпись столбца над значением */
+  .rt, .rt tbody { display: block; }
+  .rt thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .rt tr { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 9px 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .rt tr:first-child { padding-top: 0; }
+  .rt tr:last-child { padding-bottom: 0; border-bottom: 0; }
+  .rt td { display: block; padding: 0; border: 0; text-align: left; }
+  .rt td[data-l]:before { content: attr(data-l); display: block; color: var(--muted); font-size: 12.5px; }
+  .rt td.full { grid-column: 1 / -1; }
+  .rt td.two { grid-column: span 2; }
+  .rt td.end { justify-self: end; text-align: right; }
+  .rt td.full.end { justify-self: stretch; }
+  .rt td:empty { display: none; }
+  .rt td.full .btn { width: 100%; }
+  .cut { max-width: none; }
+}
+@media (max-width: 374px) { .tgrid { grid-template-columns: 1fr 1fr; } .tab { font-size: 11px; } }
+@keyframes up { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; }
+  .dialog, .selbar, .toast, .savebar, .btn, .sw:before, .tplay { transition-duration: .01s !important; }
+}
+/* Светлая тема: поля и плашки прямо на фоне страницы — белые, иначе сливаются с ним */
+@media (prefers-color-scheme: light) {
+  .head select, .tools input, .tools select, .logtools input[type=search], .srv, .head .seg, #u-tabs, .tcard .tposter { background-color: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+  .head select:focus, .tools input:focus, .tools select:focus, .logtools input[type=search]:focus { background-color: var(--panel); border-color: var(--line2); }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></symbol>
+  <symbol id="i-cache" viewBox="0 0 24 24"><path d="M12 3.5 3.5 8l8.5 4.5L20.5 8z"/><path d="m3.5 12 8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-back10" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><text x="12.3" y="15.2" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">10</text></symbol>
+  <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><text x="11.7" y="15.2" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">10</text></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5.5 8.5 12l9.5 6.5z" fill="currentColor"/><path d="M5.5 5.5v13"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5.5l9.5 6.5L6 18.5z" fill="currentColor"/><path d="M18.5 5.5v13"/></symbol>
+  <symbol id="i-tracks" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M7.5 8.5h9M7.5 12.5h5.5"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M8.5 3.5h-3a2 2 0 0 0-2 2v3M20.5 8.5v-3a2 2 0 0 0-2-2h-3M15.5 20.5h3a2 2 0 0 0 2-2v-3M3.5 15.5v3a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 28 28"><g class="z"><rect x="6" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="11.7" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="11.7" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="5.9" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect x="5.9" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="11.7" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="5.9" y="23.4" width="4.6" height="4.6" rx="1.2"/><rect x="11.7" y="23.4" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="23.4" width="4.6" height="4.6" rx="1.2"/></g><rect x="0" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="0" width="4.6" height="4.6" rx="1.2"/><rect x="0" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="5.9" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="17.5" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="5.8" width="4.6" height="4.6" rx="1.2"/><rect x="0" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect class="p" x="11.7" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="11.7" width="4.6" height="4.6" rx="1.2"/><rect x="0" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="17.5" width="4.6" height="4.6" rx="1.2"/><rect x="0" y="23.4" width="4.6" height="4.6" rx="1.2"/><rect x="23.4" y="23.4" width="4.6" height="4.6" rx="1.2"/></symbol>
+</svg>
+
+<aside class="side">
+  <div class="brand"><svg class="logo" aria-hidden="true"><use xlink:href="#i-logo" href="#i-logo"/></svg><span>MonoServer</span></div>
+  <nav id="nav" aria-label="Разделы">
+    <div class="navg">Просмотр</div>
+    <a href="#torrents" data-tab="torrents"><svg class="i" aria-hidden="true"><use xlink:href="#i-grid" href="#i-grid"/></svg>Торренты</a>
+    <a href="#cache" data-tab="cache"><svg class="i" aria-hidden="true"><use xlink:href="#i-cache" href="#i-cache"/></svg>Кэш<span class="cnt" id="nav-active" title="Открытых торрентов"></span></a>
+    <div class="navg">Сервер</div>
+    <a href="#settings" data-tab="settings"><svg class="i" aria-hidden="true"><use xlink:href="#i-set" href="#i-set"/></svg>Настройки</a>
+    <a href="#log" data-tab="log"><svg class="i" aria-hidden="true"><use xlink:href="#i-log" href="#i-log"/></svg>Журнал</a>
+  </nav>
+  <div class="side-foot">
+    <button class="srv" type="button" data-open="srv-modal" title="Память, версия, сеть"><b id="ver-main"><span class="dot off"></span>Подключение…</b><span class="muted" id="ver-short"></span></button>
+  </div>
+</aside>
+
+<header class="topbar">
+  <svg class="logo" aria-hidden="true"><use xlink:href="#i-logo" href="#i-logo"/></svg>
+  <b id="top-title">Торренты</b>
+  <button class="mini" type="button" data-open="srv-modal" id="ver-mini" aria-label="Сервер: память, версия, сеть"></button>
+</header>
+
+<main id="main">
+  <!-- ==================== Торренты ==================== -->
+  <section id="tab-torrents" class="on">
+    <div class="head hide-sm"><h1>Торренты</h1><span class="sub" id="list-time"></span></div>
+    <div class="tools">
+      <div class="search"><svg class="i" aria-hidden="true"><use xlink:href="#i-find" href="#i-find"/></svg><input id="list-filter" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off" type="search" enterkeyhint="search"></div>
+      <span class="brk2"></span>
+      <button class="btn" type="button" id="sel-mode">Выбрать</button>
+      <button class="btn primary" type="button" id="add-open" aria-label="Добавить торрент"><svg class="i" aria-hidden="true"><use xlink:href="#i-plus" href="#i-plus"/></svg><span class="hide-sm">Добавить торрент</span></button>
+    </div>
+    <div class="tgrid" id="tlist"></div>
+  </section>
+
+  <!-- ==================== Кэш ==================== -->
+  <section id="tab-cache">
+    <div class="head"><h1>Кэш и читатели</h1>
+      <div class="right"><select id="cache-hash" class="grow" style="min-width:200px;max-width:420px" aria-label="Какой открытый торрент показывать"></select>
+      <label class="live" title="Обновлять раз в две секунды"><input type="checkbox" class="sw" id="cache-auto" checked>Вживую</label></div></div>
+    <div id="cache-body"></div>
+  </section>
+
+  <!-- ==================== Журнал ==================== -->
+  <section id="tab-log">
+    <div class="head hide-sm"><h1>Журнал</h1>
+      <div class="right">
+        <button class="btn" id="log-pause" type="button">Пауза</button>
+        <button class="btn" id="log-save" type="button">Скачать</button>
+        <button class="btn" id="log-clear" type="button">Очистить экран</button>
+        <a class="btn" id="log-report" href="/report.txt" download="monoserver-report.txt" title="Память, запуски службы, торренты и журнал — одним файлом">Отчёт</a>
+      </div></div>
+    <div class="logtools">
+      <div class="search"><svg class="i" aria-hidden="true"><use xlink:href="#i-find" href="#i-find"/></svg><input id="log-filter" placeholder="Текст или /регулярка/" aria-label="Фильтр журнала" autocomplete="off" spellcheck="false"></div>
+      <label class="opt"><input type="checkbox" class="ck" id="log-follow" checked>Следить</label>
+      <button class="xb show-sm" style="margin-left:auto" id="log-menu" type="button" aria-label="Действия с журналом"><svg class="i" aria-hidden="true"><use xlink:href="#i-more" href="#i-more"/></svg></button>
+    </div>
+    <div id="log" tabindex="0" aria-label="Журнал службы"></div>
+    <div class="muted" id="log-status"></div>
+  </section>
+
+  <!-- ==================== Настройки ==================== -->
+  <section id="tab-settings">
+    <div class="head"><h1>Настройки</h1><div class="right"><button class="btn ghost" type="button" id="set-def">Вернуть по умолчанию</button></div></div>
+    <form id="set-form" novalidate>
+      <div id="set-grid"></div>
+      <div class="savebar" id="set-bar"><span class="grow" id="set-msg">Есть несохранённые изменения</span>
+        <button class="btn" type="button" id="set-undo">Отменить</button><button class="btn primary" type="submit" id="set-save">Сохранить</button></div>
+    </form>
+  </section>
+
+</main>
+
+<nav class="tabbar" aria-label="Разделы">
+  <a class="tab" href="#torrents" data-tab="torrents"><svg class="i" aria-hidden="true"><use xlink:href="#i-grid" href="#i-grid"/></svg>Торренты</a>
+  <a class="tab" href="#cache" data-tab="cache"><svg class="i" aria-hidden="true"><use xlink:href="#i-cache" href="#i-cache"/></svg>Кэш</a>
+  <a class="tab" href="#settings" data-tab="settings"><svg class="i" aria-hidden="true"><use xlink:href="#i-set" href="#i-set"/></svg>Настройки</a>
+  <a class="tab" href="#log" data-tab="log"><svg class="i" aria-hidden="true"><use xlink:href="#i-log" href="#i-log"/></svg>Журнал</a>
+</nav>
+
+<div class="selbar" id="selbar" role="region" aria-label="Выбранные торренты">
+  <b id="sel-count"></b>
+  <button class="btn small" type="button" id="sel-all">Все</button>
+  <button class="btn small danger" type="button" id="sel-del">Удалить</button>
+  <button class="xb" type="button" id="sel-none" aria-label="Закончить выбор"><svg class="i" aria-hidden="true"><use xlink:href="#i-x" href="#i-x"/></svg></button>
+</div>
+
+<!-- ==================== Окна ==================== -->
+<div class="modal" id="srv-modal"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="srv-h" tabindex="-1">
+  <div class="dlg-head"><h2 id="srv-h">О сервере</h2><button class="xb" type="button" data-close="srv-modal" aria-label="Закрыть"><svg class="i" aria-hidden="true"><use xlink:href="#i-x" href="#i-x"/></svg></button></div>
+  <div class="dlg-body">
+    <div class="mem-big" id="m-rss">…</div><div class="muted" id="m-rss-sub">памяти занимает MonoServer</div>
+    <div class="membar" id="m-bar"></div>
+    <div class="mrow"><div class="k"><i style="background:var(--ok)"></i>Кэш кусков</div><div class="v" id="m-cache">…</div><div class="h">Скачанные куски открытых торрентов.</div></div>
+    <div class="mrow"><div class="k"><i style="background:var(--other)"></i>Прочее</div><div class="v" id="m-other">…</div><div class="h">Node, код программы, пиры и буферы сети.</div></div>
+    <div class="mrow"><div class="k">Свободно у телевизора</div><div class="v" id="m-free">…</div><div class="h">Останется меньше 50 МБ — сервер сам уменьшит кэш.</div></div>
+    <div class="dt-sec"><dl class="kv" id="ver"></dl></div>
+    <div class="row" style="margin-top:14px"><a class="btn small" href="/report.txt" download="monoserver-report.txt">Скачать отчёт</a></div>
+  </div>
+</div></div>
+
+<div class="modal" id="add-modal"><form class="dialog" id="add-form" role="dialog" aria-modal="true" aria-labelledby="add-h" tabindex="-1" autocomplete="off" novalidate>
+  <div class="dlg-head"><h2 id="add-h">Добавить торрент</h2><button class="xb" type="button" data-close="add-modal" aria-label="Закрыть"><svg class="i" aria-hidden="true"><use xlink:href="#i-x" href="#i-x"/></svg></button></div>
+  <div class="dlg-body add-grid">
+    <div class="add-pv-box">
+      <div class="pv"><div class="pimg" id="add-pv">+</div></div>
+      <div class="pv-note" id="add-pv-note">Постер появится здесь</div>
+    </div>
+    <div>
+      <label class="fld"><span>Ссылка</span>
+        <textarea id="add-link" rows="2" placeholder="magnet:?xt=urn:btih:…" spellcheck="false" autocapitalize="off"></textarea>
+        <small id="add-link-hint" aria-live="polite"></small></label>
+      <label class="fld"><span>Название</span><input id="add-title" placeholder="Возьмём из ссылки"></label>
+      <label class="fld"><span>Ссылка на постер</span><input id="add-poster" type="url" placeholder="https://image.tmdb.org/t/p/w500/…" spellcheck="false"></label>
+      <div class="fld"><span>Тип</span>
+        <div class="seg" id="add-type"><button type="button" data-v="movie">Фильм</button><button type="button" data-v="tv">Сериал</button></div></div>
+      <div class="fld-row">
+        <label class="fld"><span>TMDB ID</span><input id="add-tmdb" inputmode="numeric" placeholder="603"></label>
+        <label class="fld" id="add-seasons-box"><span>Сезоны</span><input id="add-seasons" placeholder="1, 2, 4–6"></label>
+      </div>
+      <label class="switch-row" id="add-save-box" style="padding-bottom:0"><span><b>Сохранить в список</b>
+        <small>Иначе торрент пропадёт из списка через час после просмотра</small></span><input type="checkbox" class="sw" id="add-save" checked></label>
+    </div>
+  </div>
+  <div class="dlg-foot"><span class="grow" id="add-msg" aria-live="polite"></span>
+    <button class="btn" type="button" data-close="add-modal">Отмена</button>
+    <button class="btn primary" type="submit" id="add-submit">Добавить</button></div>
+</form></div>
+
+<div class="modal" id="dt-modal"><div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="dt-title" tabindex="-1">
+  <div class="dlg-head"><h2 id="dt-title"></h2><button class="xb" type="button" data-close="dt-modal" aria-label="Закрыть"><svg class="i" aria-hidden="true"><use xlink:href="#i-x" href="#i-x"/></svg></button></div>
+  <div class="dlg-body" id="dt-body"></div>
+</div></div>
+
+<div class="modal" id="pl-modal"><div class="dialog idle" id="pl" role="dialog" aria-modal="true" aria-label="Плеер" tabindex="-1">
+  <video id="pl-video" playsinline preload="auto"></video>
+  <div class="pl-subs" id="pl-subs"></div>
+  <div class="pl-mid" id="pl-mid" role="status"><div class="pl-spin"></div><div id="pl-text"></div><div class="pl-acts"><button class="btn primary" type="button" id="pl-retry">Повторить</button><a class="btn" id="pl-raw" target="_blank" rel="noopener">Открыть файл</a></div></div>
+  <div class="pl-top"><div class="pl-name"><span id="pl-title"></span><small id="pl-sub"></small></div><button class="xb" type="button" data-close="pl-modal" aria-label="Закрыть плеер"><svg class="i" aria-hidden="true"><use xlink:href="#i-x" href="#i-x"/></svg></button></div>
+  <div class="pl-hud">
+    <div class="pl-time"><span id="pl-cur">0:00</span><input class="pl-range" id="pl-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Перемотка"><span id="pl-dur">0:00</span></div>
+    <div class="pl-row">
+      <div class="pl-side"></div>
+      <div>
+        <button class="xb" type="button" id="pl-prev" title="Предыдущий файл" aria-label="Предыдущий файл"><svg class="i" aria-hidden="true"><use xlink:href="#i-prev" href="#i-prev"/></svg></button>
+        <button class="xb" type="button" id="pl-back" title="Назад на 10 секунд" aria-label="Назад на 10 секунд"><svg class="i" aria-hidden="true"><use xlink:href="#i-back10" href="#i-back10"/></svg></button>
+        <button class="xb pl-play" type="button" id="pl-play" aria-label="Воспроизвести"></button>
+        <button class="xb" type="button" id="pl-fwd" title="Вперёд на 10 секунд" aria-label="Вперёд на 10 секунд"><svg class="i" aria-hidden="true"><use xlink:href="#i-fwd10" href="#i-fwd10"/></svg></button>
+        <button class="xb" type="button" id="pl-next" title="Следующий файл" aria-label="Следующий файл"><svg class="i" aria-hidden="true"><use xlink:href="#i-next" href="#i-next"/></svg></button>
+      </div>
+      <div class="pl-side r">
+        <button class="xb" type="button" id="pl-mute" aria-label="Звук"></button>
+        <input class="pl-range" id="pl-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Громкость">
+        <button class="xb" type="button" id="pl-tracks" title="Звук и субтитры" aria-label="Звук и субтитры"><svg class="i" aria-hidden="true"><use xlink:href="#i-tracks" href="#i-tracks"/></svg></button>
+        <button class="xb" type="button" id="pl-full" title="Во весь экран" aria-label="Во весь экран"><svg class="i" aria-hidden="true"><use xlink:href="#i-full" href="#i-full"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div class="pl-menu" id="pl-menu"></div>
+</div></div>
+
+<div class="modal" id="ask-modal"><form class="dialog slim" id="ask-form" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text" tabindex="-1" autocomplete="off">
+  <div class="dlg-head"><h2 id="ask-title"></h2></div>
+  <div class="dlg-body"><div id="ask-text" class="muted"></div>
+    <label class="fld" id="ask-field"><span id="ask-label"></span><input id="ask-input"></label></div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close="ask-modal" id="ask-no">Отмена</button><button class="btn primary" type="submit" id="ask-ok"></button></div>
+</form></div>
+
+<div class="menu-bg" id="menu-bg"><div class="menu" id="menu" role="menu"></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="tip"></div>
+<script>
+(function () {
+  'use strict';
+
+  // ==================== утилиты ====================
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function bytes(n) {
+    n = +n || 0;
+    var u = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ'], i = 0;
+    while (Math.abs(n) >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(n < 100 ? 1 : 0).replace('.', ',') : Math.round(n)) + '\u00a0' + u[i];
+  }
+  function speed(n) { return bytes(n) + '/с'; }
+  function pct(a, b) { return b > 0 ? Math.max(0, Math.min(100, a * 100 / b)) : 0; }
+  function baseName(p) { p = String(p || ''); return p.substring(p.lastIndexOf('/') + 1); }
+  function duration(s) {
+    s = Math.floor(s || 0);
+    var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return (d ? d + ' д ' : '') + (d || h ? h + ' ч ' : '') + m + ' мин';
+  }
+
+  function request(method, url, body, cb) {
+    var x = new XMLHttpRequest();
+    x.open(method, url, true);
+    x.timeout = url.indexOf('&preload') > 0 ? 190000 : 15000;   // предзагрузка отвечает, когда готова
+    if (body != null) x.setRequestHeader('Content-Type', 'application/json');
+    x.onload = function () {
+      var data = x.responseText;
+      var type = x.getResponseHeader('Content-Type') || '';
+      if (type.indexOf('json') >= 0) { try { data = JSON.parse(data); } catch (e) { } }
+      var msg = data && typeof data === 'object' && data.error ? data.error : (x.responseText || x.statusText);
+      cb(x.status >= 200 && x.status < 300 ? null : (x.status + ' ' + msg), data);
+    };
+    x.onerror = function () { cb('нет связи со службой', null); };
+    x.ontimeout = function () { cb('служба не ответила за 15 с', null); };
+    x.send(body != null ? JSON.stringify(body) : null);
+  }
+  function post(url, body, cb) { request('POST', url, body, cb); }
+
+
+  function icon(name) { return '<svg class="i" aria-hidden="true"><use xlink:href="#i-' + name + '" href="#i-' + name + '"/></svg>'; }
+  function num(n, d) { return (+n || 0).toFixed(d || 0).replace('.', ','); }
+  function plural(n, one, few, many) {
+    var m10 = n % 10, m100 = n % 100;
+    return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+  }
+  function errHtml(err) { return '<span class="err-text">' + esc(err) + '</span>'; }
+  function setHtml(id, html) { var el = $(id); if (el && el._html !== html) { el._html = html; el.innerHTML = html; } }
+  function show(id, on) { $(id).classList[on ? 'remove' : 'add']('hidden'); }
+  // Ближайший предок с атрибутом, не выше root
+  function up(el, attr, root) {
+    while (el && el !== root && !(el.getAttribute && el.getAttribute(attr) != null)) el = el.parentNode;
+    return el && el !== root ? el : null;
+  }
+  function isPhone() { return window.innerWidth <= 700; }
+
+  // ==================== вкладки ====================
+  var TABS = { torrents: 'Торренты', cache: 'Кэш', log: 'Журнал', settings: 'Настройки' };
+  var tab = '';
+  function showTab(name, sub) {
+    var changed = tab !== name;
+    tab = name;
+    var links = document.querySelectorAll('[data-tab]');
+    for (var i = 0; i < links.length; i++) {
+      var on = links[i].getAttribute('data-tab') === name;
+      links[i].classList[on ? 'add' : 'remove']('on');
+      if (on) links[i].setAttribute('aria-current', 'page'); else links[i].removeAttribute('aria-current');
+    }
+    var secs = document.getElementsByTagName('section');
+    for (var j = 0; j < secs.length; j++) secs[j].className = secs[j].id === 'tab-' + name ? 'on' : '';
+    $('top-title').textContent = TABS[name];
+    document.title = TABS[name] + ' — MonoServer';
+    var h = '#' + name + (sub ? '/' + sub : '');
+    if (location.hash !== h) history.replaceState(null, '', h);
+    // Новая вкладка — всегда с начала и без окон и выбора от прежней
+    if (changed) { closeMenu(); closeAllModals(); endSelect(); window.scrollTo(0, 0); }
+    tick(true);
+  }
+
+  // ==================== окна ====================
+  // Стопка открытых окон: Esc и «мимо» закрывают верхнее, фокус возвращается туда, откуда открыли
+  var modals = [], modalFrom = {}, onModalClose = {};
+  function isOpen(id) { return modals.indexOf(id) >= 0; }
+  function openModal(id, focusEl) {
+    closeMenu();
+    if (isOpen(id)) return;
+    var m = $(id), d = m.querySelector('.dialog');
+    modalFrom[id] = document.activeElement;
+    modals.push(id);
+    m.style.zIndex = 20 + modals.length;
+    d.style.transform = '';
+    m.className = 'modal on';
+    document.body.style.overflow = 'hidden';
+    document.documentElement.classList.add('lock');
+    (focusEl || d).focus();
+  }
+  function closeModal(id) {
+    var i = modals.indexOf(id);
+    if (i < 0) return;
+    modals.splice(i, 1);
+    var m = $(id);
+    m.querySelector('.dialog').style.transform = '';
+    m.className = 'modal';
+    if (!modals.length) { document.body.style.overflow = ''; document.documentElement.classList.remove('lock'); }
+    if (onModalClose[id]) onModalClose[id]();
+    var from = modalFrom[id];
+    if (from && from.focus && document.body.contains(from)) from.focus();
+  }
+  function closeAllModals() { while (modals.length) closeModal(modals[modals.length - 1]); }
+
+  // Закрываем по «мимо», только если и нажали мимо: иначе окно пропадало, когда
+  // текст в поле выделяли мышью и отпускали кнопку за краем окна
+  var downOn = null;
+  document.addEventListener('mousedown', function (ev) { downOn = ev.target; });
+  document.addEventListener('click', function (ev) {
+    var el = ev.target;
+    if (!el || !el.getAttribute) return;
+    if (el.className === 'modal on') { if (downOn === el) closeModal(el.id); return; }
+    var x = up(el, 'data-close', document);
+    if (x) { closeModal(x.getAttribute('data-close')); return; }
+    x = up(el, 'data-open', document);
+    if (x) { var id = x.getAttribute('data-open'); openModal(id); return; }
+    // Повторное нажатие на текущую вкладку — к началу страницы
+    x = up(el, 'data-tab', document);
+    if (x && x.getAttribute('data-tab') === tab) { ev.preventDefault(); window.scrollTo(0, 0); }
+  });
+  document.addEventListener('keydown', function (ev) {
+    var key = ev.key, id = modals[modals.length - 1];
+    if (key === 'Escape' || key === 'Esc') {
+      if (menuFrom) closeMenu(true);
+      else if (id) closeModal(id);
+      else if (selecting) endSelect();
+      return;
+    }
+    if (menuFrom && (key === 'ArrowDown' || key === 'ArrowUp' || key === 'Tab')) {
+      ev.preventDefault();
+      var items = $('menu').querySelectorAll('a,button'), at = -1;
+      for (var i = 0; i < items.length; i++) if (items[i] === document.activeElement) at = i;
+      var back = key === 'ArrowUp' || ev.shiftKey;
+      items[(at + (back ? -1 : 1) + items.length) % items.length].focus();
+      return;
+    }
+    if (key !== 'Tab' || !id) return;
+    // Tab не выходит за окно
+    var all = $(id).querySelectorAll('a[href],button,input,select,textarea,summary'), f = [];
+    for (var j = 0; j < all.length; j++) if (!all[j].disabled && all[j].offsetWidth) f.push(all[j]);
+    if (!f.length) return;
+    var a = document.activeElement;
+    if (ev.shiftKey && (a === f[0] || !$(id).contains(a) || a.className.indexOf('dialog') >= 0)) { ev.preventDefault(); f[f.length - 1].focus(); }
+    else if (!ev.shiftKey && (a === f[f.length - 1] || !$(id).contains(a))) { ev.preventDefault(); f[0].focus(); }
+  });
+
+  // Телефон: лист закрывается движением шапки вниз — далеко или быстро
+  (function () {
+    var d = null, y0 = 0, t0 = 0, dy = 0, pid = null;
+    document.addEventListener('pointerdown', function (ev) {
+      if (d || !isPhone() || !ev.target.closest) return;
+      var head = ev.target.closest('.dlg-head');
+      if (!head || ev.target.closest('button')) return;
+      d = head.parentNode; y0 = ev.clientY; t0 = Date.now(); dy = 0; pid = ev.pointerId;
+      d.classList.add('drag');
+    });
+    document.addEventListener('pointermove', function (ev) {
+      if (!d || ev.pointerId !== pid) return;
+      dy = ev.clientY - y0;
+      d.style.transform = 'translateY(' + (dy > 0 ? dy : dy / 8) + 'px)';
+    });
+    function end(ev) {
+      if (!d || ev.pointerId !== pid) return;
+      var box = d, fast = dy > 20 && dy / Math.max(1, Date.now() - t0) > 0.4;
+      d = null;
+      box.classList.remove('drag');
+      if (ev.type === 'pointerup' && (dy > box.offsetHeight * 0.3 || fast)) closeModal(box.parentNode.id);
+      else box.style.transform = '';
+    }
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+  })();
+
+  // Вопрос вместо системных confirm/prompt: o = { title, text (HTML), ok, danger, input: { label, value }, cancel }
+  var asking = null;
+  function ask(o, yes) {
+    asking = { yes: yes, cancel: o.cancel };
+    $('ask-title').textContent = o.title;
+    $('ask-text').innerHTML = o.text || '';
+    show('ask-field', !!o.input);
+    if (o.input) { $('ask-label').textContent = o.input.label; $('ask-input').value = o.input.value || ''; }
+    $('ask-ok').textContent = o.ok;
+    $('ask-ok').className = 'btn primary' + (o.danger ? ' danger' : '');
+    openModal('ask-modal', o.input ? $('ask-input') : $(o.danger ? 'ask-no' : 'ask-ok'));
+  }
+  onModalClose['ask-modal'] = function () { var a = asking; asking = null; if (a && a.cancel) a.cancel(); };
+  $('ask-form').onsubmit = function (ev) {
+    ev.preventDefault();
+    var a = asking;
+    asking = null;
+    closeModal('ask-modal');
+    if (a) a.yes($('ask-input').value);
+  };
+
+  // Меню действий: у кнопки, на телефоне — листом снизу
+  var menuFrom = null, menuItems = [];
+  function openMenu(from, title, items) {
+    menuFrom = from; menuItems = items;
+    var html = '<div class="mt">' + esc(title) + '</div>';
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i], cls = it.danger ? ' class="danger"' : '';
+      html += it.href ? '<a role="menuitem" target="_blank" rel="noopener" data-mi="' + i + '" href="' + esc(it.href) + '"' + cls + '>' + icon(it.icon) + esc(it.label) + '</a>'
+        : '<button role="menuitem" type="button" data-mi="' + i + '"' + cls + '>' + icon(it.icon) + esc(it.label) + '</button>';
+    }
+    var m = $('menu');
+    m.innerHTML = html;
+    $('menu-bg').className = 'menu-bg on';
+    var r = from.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = Math.max(12, Math.min(window.innerWidth - w - 12, r.right - w)) + 'px';
+    m.style.top = (r.bottom + h + 12 > window.innerHeight ? Math.max(12, r.top - h - 4) : r.bottom + 4) + 'px';
+    m.querySelector('a,button').focus();
+  }
+  function closeMenu(refocus) {
+    if (!menuFrom) return;
+    var from = menuFrom;
+    menuFrom = null;
+    $('menu-bg').className = 'menu-bg';
+    if (refocus && document.body.contains(from)) from.focus();
+  }
+  $('menu-bg').onclick = function (ev) {
+    ev.stopPropagation();
+    var el = up(ev.target, 'data-mi', this), it = el && menuItems[+el.getAttribute('data-mi')];
+    if (!el && ev.target !== this) return;
+    closeMenu(true);
+    if (it && it.fn) it.fn();
+  };
+
+  var toastTimer = null;
+  function toast(text, isErr) {
+    var t = $('toast');
+    t.textContent = text;
+    t.className = 'toast on' + (isErr ? ' err' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, isErr ? 7000 : 3500);
+  }
+  // Ответ на действие: ошибка — всплывашкой, иначе — сообщение и продолжение
+  function done(text, next) {
+    return function (err) { if (err) toast(err, true); else { if (text) toast(text); if (next) next(); } };
+  }
+
+  // ==================== версия ====================
+  function mb(n) { return n == null || n < 0 ? 'нет данных' : n >= 1024 ? num(n / 1024, 1) + '\u00a0ГБ' : n + '\u00a0МБ'; }
+
+  function renderVersion(v) {
+    var rss = v.rss_mb, cache = Math.min(Math.max(0, v.memory_mb || 0), rss), other = rss - cache;
+    $('m-rss').textContent = mb(rss);
+    $('m-rss-sub').textContent = 'памяти занимает MonoServer' + (v.peak_rss_mb > 0 ? ', на пике было ' + mb(Math.max(rss, v.peak_rss_mb)) : '');
+    $('m-cache').textContent = mb(cache);
+    $('m-other').textContent = mb(other);
+    $('m-free').textContent = v.free_mb ? mb(v.free_mb) + ' из ' + mb(v.total_mb) : 'нет данных';
+    $('m-bar').innerHTML = '<i style="width:' + pct(cache, rss) + '%;background:var(--ok)" title="Кэш кусков ' + mb(cache) + '"></i>' +
+      '<i style="width:' + pct(other, rss) + '%;background:var(--other)" title="Прочее ' + mb(other) + '"></i>';
+
+    var rows = [
+      ['Версия', v.service], ['Движок', v.engine], ['Рантайм', v.runtime + ', ' + v.arch],
+      ['Кэш на торрент', mb(v.cache_mb) + (v.cache_auto ? ', размер выбран автоматически' : '')], ['Торрентов', v.torrents + ', открыто ' + v.active],
+      ['Узлов DHT', v.dht_nodes], ['Порты', v.port + ', для пиров ' + v.peers_port], ['Работает', duration(v.uptime)]
+    ];
+    if (v.lan_ips && v.lan_ips.length) rows.splice(7, 0, ['В локальной сети', v.lan_ips.join(', ')]);
+    var html = '';
+    for (var i = 0; i < rows.length; i++) html += '<dt>' + esc(rows[i][0]) + '</dt><dd>' + esc(rows[i][1]) + '</dd>';
+    if (v.problem) html += '<dt class="err-text">Проблема</dt><dd class="err-text">' + esc(v.problem) + '</dd>';
+    setHtml('ver', html);
+    if (v.cache_mb) cacheMb = v.cache_mb;
+    var bad = v.problem;
+    setHtml('ver-main', '<span class="dot' + (bad ? ' bad' : '') + '"></span>' + (bad ? 'Есть ошибка' : 'Работает'));
+    setHtml('ver-short', esc(mb(rss)) + ' памяти<br>версия ' + esc(v.service));
+    setHtml('ver-mini', '<span class="dot' + (bad ? ' bad' : '') + '"></span>' + esc(mb(rss)));
+    setHtml('nav-active', v.active ? String(v.active) : '');
+  }
+
+  function loadVersion() {
+    request('GET', '/version', null, function (err, v) {
+      if (err || !v || typeof v !== 'object') {
+        setHtml('ver-main', '<span class="dot bad"></span>Нет связи');
+        setHtml('ver-short', esc(err || 'сервер не ответил'));
+        setHtml('ver-mini', '<span class="dot bad"></span>Нет связи');
+        return;
+      }
+      renderVersion(v);
+    });
+  }
+  // ==================== торренты ====================
+  var torrents = [];
+  var cacheMb = 64;     // кэш на торрент (из /version) — для полоски в карточке
+  var listFilter = '';
+  var selected = {};      // hash → выбран (массовое удаление)
+  var lastSelHash = null; // для Shift+клик — выбрать диапазон
+
+  var STAT_NAMES = ['Добавлен', 'Получение метаданных', 'Предзагрузка', 'Работает', 'Закрыт', 'В базе'];
+  var STAT_CLASS = ['info', 'warn', 'warn', 'ok', '', ''];
+  function statusOf(t) { return STAT_NAMES[t.stat] || t.stat_string || String(t.stat); }
+  function filesOf(t) {
+    if (t.file_stats && t.file_stats.length) return t.file_stats;
+    try { var d = JSON.parse(t.data || ''); if (d && d.TorrServer && d.TorrServer.Files) return d.TorrServer.Files; } catch (e) { }
+    return [];
+  }
+  function isActive(t) { return t.download_speed !== undefined; }
+  // [1,2,3,5] → «1–3, 5»
+  function seasonsText(list) {
+    var out = [], i = 0;
+    while (i < list.length) {
+      var j = i;
+      while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
+      out.push(j > i ? list[i] + '–' + list[j] : String(list[i]));
+      i = j + 1;
+    }
+    return out.join(', ');
+  }
+
+  function loadTorrents() {
+    post('/torrents', { action: 'list' }, function (err, list) {
+      if (err) { setHtml('list-time', errHtml('Список не обновляется: ' + err)); if (!loadedOnce) setHtml('tlist', '<div class="empty"><b>Сервер не отвечает</b>' + esc(err) + '. Пробуем снова…</div>'); return; }
+      loadedOnce = true;
+      torrents = list || [];
+      var act = 0;
+      for (var q = 0; q < torrents.length; q++) if (isActive(torrents[q])) act++;
+      // Выбор — только среди тех, что ещё есть
+      var have = {};
+      for (var i = 0; i < torrents.length; i++) have[torrents[i].hash] = 1;
+      for (var h in selected) if (!have[h]) delete selected[h];
+      setHtml('list-time', torrents.length + (act ? ', открыто ' + act : ''));
+      renderTorrents();
+      fillCacheSelect();
+    });
+  }
+
+  function visibleTorrents() {
+    if (!listFilter) return torrents;
+    var q = listFilter.toLowerCase(), out = [];
+    for (var i = 0; i < torrents.length; i++) {
+      var t = torrents[i];
+      if (((t.title || '') + ' ' + (t.name || '') + ' ' + t.hash).toLowerCase().indexOf(q) >= 0) out.push(t);
+    }
+    return out;
+  }
+  // ==================== зрители ====================
+  // /api/streams: кто что смотрит. Скорость — средняя за последние 10 с: плеер забирает видео
+  // порциями, и за одну секунду выходило бы то 0, то всплеск
+  var RATE_MS = 10000;
+  var streams = null, streamRate = {}, sentLog = {}, streamsBusy = false;
+  function loadStreams() {
+    if (streamsBusy) return;
+    streamsBusy = true;
+    request('GET', '/api/streams', null, function (err, d) {
+      streamsBusy = false;
+      if (err || !d || !d.streams) return;
+      var now = Date.now(), next = {};
+      streamRate = {};
+      for (var i = 0; i < d.streams.length; i++) {
+        var s = d.streams[i];
+        var pts = (sentLog[s.id] || []).concat([[now, s.sent]]);
+        while (pts.length > 2 && now - pts[1][0] >= RATE_MS) pts.shift();
+        next[s.id] = pts;
+        if (now > pts[0][0]) streamRate[s.id] = Math.max(0, (s.sent - pts[0][1]) * 1000 / (now - pts[0][0]));
+      }
+      sentLog = next;
+      streams = d;
+      renderTorrents();
+    });
+  }
+  // Учёток нет: зритель — это адрес устройства или сам телевизор
+  function viewerName(s) { return s.who || s.ip; }
+  // Зрители торрента: у одного человека может быть несколько соединений — считаем его один раз
+  function viewersOf(hash) {
+    var out = [], seen = {}, list = streams ? streams.streams : [];
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (String(s.hash).toLowerCase() !== hash.toLowerCase()) continue;
+      var key = viewerName(s) + '|' + s.ip + '|' + s.file, v = seen[key];
+      if (!v) { v = seen[key] = { name: viewerName(s), ip: s.ip, file: s.file, seconds: 0, rate: 0 }; out.push(v); }
+      v.seconds = Math.max(v.seconds, s.seconds || 0);
+      v.rate += streamRate[s.id] || 0;
+    }
+    return out;
+  }
+  function viewerNames(hash) {
+    var list = viewersOf(hash), names = [];
+    for (var i = 0; i < list.length; i++) if (names.indexOf(list[i].name) < 0) names.push(list[i].name);
+    return names;
+  }
+
+  // ==================== карточки торрентов ====================
+  var CATEGORY_NAMES = { movie: 'Фильм', tv: 'Сериал', music: 'Музыка', other: 'Другое' };
+
+  // Самый большой файл — его открывает кнопка ▶ на постере
+  function mainFile(t) {
+    var files = filesOf(t), best = null;
+    for (var i = 0; i < files.length; i++) if (!best || (+files[i].length || 0) > (+best.length || 0)) best = files[i];
+    return best;
+  }
+  function playUrl(t, f) { return '/stream/' + encodeURIComponent(baseName(f.path)) + '?link=' + t.hash + '&index=' + f.id + '&play'; }
+  function titleOf(t) { return t.title || t.name || t.hash; }
+
+  // Части карточки, которые меняются раз в секунду
+  function cardParts(t) {
+    var active = isActive(t), cache = t.preloaded_bytes || 0, cap = cacheMb * 1048576, chip = '', cls = '';
+    if (active) {
+      cls = t.stat === 3 ? '' : 'warn';
+      chip = t.stat === 1 ? 'Метаданные' : t.stat === 2 ? 'Предзагрузка' : t.download_speed > 0 ? '↓ ' + speed(t.download_speed) : 'Открыт';
+      if (t.stat === 3 && !(t.download_speed > 0)) cls = 'idle';
+    }
+    var names = viewerNames(t.hash);
+    return {
+      chip: active ? '<span class="chip ' + cls + '" title="' + esc(statusOf(t) + ', пиров ' + (t.active_peers || 0) + ' из ' + (t.total_peers || 0)) + '"><span class="dot"></span>' + esc(chip) + '</span>' : '',
+      watch: names.length ? '<span class="watch" title="' + esc('Смотрят: ' + names.join(', ')) + '">' + icon('eye') + '<span>' + esc(names.slice(0, 2).join(', ')) + '</span>' +
+        (names.length > 2 ? '<em>+' + (names.length - 2) + '</em>' : '') + '</span>' : '',
+      bar: active ? '<span class="tcache" title="Кэш: ' + bytes(cache) + ' из ' + bytes(cap) + '"><i style="width:' + pct(cache, cap).toFixed(1) + '%"></i></span>' : ''
+    };
+  }
+  function posterHtml(t) {
+    var letter = esc(String(t.title || t.name || '').replace(/^[^0-9A-Za-zА-Яа-яЁё]+/, '').charAt(0).toUpperCase() || '?');
+    if (!t.poster) return letter;
+    // Не загрузилась — буква вместо картинки
+    return '<img src="' + esc(t.poster) + '" alt="" loading="lazy" onerror="this.parentNode.innerHTML=\'' + letter + '\'">';
+  }
+  function metaText(t) {
+    var a = [];
+    if (t.torrent_size) a.push(bytes(t.torrent_size));
+    if (t.seasons && t.seasons.length) a.push((t.seasons.length > 1 ? 'сезоны ' : 'сезон ') + seasonsText(t.seasons));
+    else if (t.category) a.push((CATEGORY_NAMES[t.category] || t.category).toLowerCase());
+    return a.join(', ') || 'Размер неизвестен';
+  }
+  function cardSig(t) {
+    var f = mainFile(t);
+    return [titleOf(t), t.poster || '', t.category || '', t.torrent_size || 0, (t.seasons || []).join(), f ? f.id : ''].join('|');
+  }
+  function cardHtml(t) {
+    var title = titleOf(t), f = mainFile(t);
+    return '<div class="tpw">' +
+        '<button class="tposter" type="button" data-act="details" aria-label="' + esc(title) + ': подробнее"><span class="pimg">' + posterHtml(t) + '</span></button>' +
+        '<span data-part="chip"></span><span data-part="watch"></span><span data-part="bar"></span>' +
+        (f ? '<a class="tplay" data-act="open" href="' + esc(playUrl(t, f)) + '" target="_blank" rel="noopener" aria-label="Открыть ' + esc(baseName(f.path)) + '" title="Открыть «' + esc(baseName(f.path)) + '»">' + icon('play') + '</a>' : '') +
+        '<label class="tsel" title="Выбрать, с Shift — диапазон"><input type="checkbox" class="ck" data-act="sel" aria-label="Выбрать ' + esc(title) + '"></label>' +
+      '</div>' +
+      '<div class="tinfo"><div class="ttitle" data-act="details" title="' + esc(title) + '">' + esc(title) + '</div>' +
+        '<button class="xb tmore" type="button" data-act="menu" aria-haspopup="menu" aria-label="Действия: ' + esc(title) + '">' + icon('more') + '</button>' +
+        '<div class="tline">' + esc(metaText(t)) + '</div></div>';
+  }
+
+  // Карточки живут, пока жив торрент: добавление или удаление одного не
+  // перезагружает постеры остальных и не сбивает фокус
+  var cardEls = {}, loadedOnce = false;
+  function renderTorrents() {
+    if (!loadedOnce) return;
+    var box = $('tlist'), list = visibleTorrents();
+    updateSelBar(list);
+    renderDetails();
+    if (!list.length) {
+      cardEls = {};
+      setHtml('tlist', torrents.length ? '<div class="empty"><b>Ничего не нашлось</b>Измените запрос</div>' :
+        '<div class="empty"><b>Торрентов пока нет</b>Добавьте первый или начните просмотр в TorrStream или Lampa<br><button class="btn primary" type="button" data-act="add">' + icon('plus') + 'Добавить торрент</button></div>');
+      return;
+    }
+    if (box._html !== null) { box.innerHTML = ''; box._html = null; cardEls = {}; }
+    var keep = {}, at = box.firstChild;
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i], el = cardEls[t.hash], sig = cardSig(t);
+      if (!el || el._sig !== sig) {
+        var fresh = document.createElement('article');
+        fresh.setAttribute('data-hash', t.hash);
+        fresh.innerHTML = cardHtml(t);
+        fresh._sig = sig; fresh._parts = {};
+        if (el) { if (at === el) at = el.nextSibling; box.removeChild(el); }
+        el = cardEls[t.hash] = fresh;
+      }
+      keep[t.hash] = 1;
+      if (el === at) at = at.nextSibling; else box.insertBefore(el, at);
+      var parts = cardParts(t);
+      for (var name in parts) if (el._parts[name] !== parts[name]) {
+        el._parts[name] = parts[name];
+        el.querySelector('[data-part="' + name + '"]').innerHTML = parts[name];
+      }
+      markCard(el, !!selected[t.hash]);
+    }
+    for (var h in cardEls) if (!keep[h]) { if (cardEls[h].parentNode) box.removeChild(cardEls[h]); delete cardEls[h]; }
+  }
+  function markCard(el, on) {
+    var cls = 'tcard' + (on ? ' sel' : '');
+    if (el.className !== cls) el.className = cls;
+    el.querySelector('.ck').checked = on;
+  }
+
+  // ---------- выбор нескольких ----------
+  var selecting = false;
+  function selCount() { var n = 0; for (var h in selected) n++; return n; }
+  function updateSelBar(list) {
+    list = list || visibleTorrents();
+    var n = selCount(), shown = 0, on = selecting || n > 0;
+    for (var i = 0; i < list.length; i++) if (selected[list[i].hash]) shown++;
+    $('selbar').className = 'selbar' + (on ? ' on' : '');
+    $('tlist').className = 'tgrid' + (on ? ' selecting' : '');
+    $('sel-count').textContent = n ? 'Выбрано ' + n + (shown < n ? ', видно ' + shown : '') : 'Выберите торренты';
+    $('sel-mode').textContent = on ? 'Готово' : 'Выбрать';
+    $('sel-del').disabled = !n;
+    $('sel-all').textContent = list.length && shown === list.length ? 'Снять все' : 'Все';
+  }
+  function setSelected(hash, on) {
+    if (on) selected[hash] = true; else delete selected[hash];
+    if (cardEls[hash]) markCard(cardEls[hash], on);
+  }
+  function endSelect() {
+    selecting = false; lastSelHash = null;
+    for (var h in selected) setSelected(h, false);
+    updateSelBar();
+  }
+  function toggleSelect(hash, on, range) {
+    if (range && lastSelHash && lastSelHash !== hash) {
+      var list = visibleTorrents(), a = -1, b = -1;
+      for (var k = 0; k < list.length; k++) { if (list[k].hash === lastSelHash) a = k; if (list[k].hash === hash) b = k; }
+      if (a >= 0 && b >= 0) for (var m = Math.min(a, b); m <= Math.max(a, b); m++) setSelected(list[m].hash, on);
+    }
+    setSelected(hash, on);
+    lastSelHash = hash;
+    updateSelBar();
+  }
+  $('sel-mode').onclick = function () { if (selecting || selCount()) endSelect(); else { selecting = true; updateSelBar(); } };
+  $('sel-none').onclick = endSelect;
+  $('sel-all').onclick = function () {
+    var list = visibleTorrents(), all = true;
+    for (var i = 0; i < list.length; i++) if (!selected[list[i].hash]) all = false;
+    for (var j = 0; j < list.length; j++) setSelected(list[j].hash, !all);
+    selecting = true;
+    updateSelBar(list);
+  };
+  $('sel-del').onclick = function () {
+    var hashes = [], html = '';
+    for (var i = 0; i < torrents.length; i++) if (selected[torrents[i].hash]) { hashes.push(torrents[i].hash); html += '<li>' + esc(titleOf(torrents[i])) + '</li>'; }
+    if (!hashes.length) return;
+    ask({ title: 'Удалить ' + hashes.length + ' ' + plural(hashes.length, 'торрент', 'торрента', 'торрентов') + '?', danger: true, ok: 'Удалить',
+      text: 'Они пропадут из списка сервера.<ul class="ask-list">' + html + '</ul>' }, function () {
+      post('/api/torrents', { action: 'remove', hashes: hashes }, done('Удалено: ' + hashes.length, function () { endSelect(); loadTorrents(); }));
+    });
+  };
+  $('list-filter').oninput = function () { listFilter = this.value.trim(); renderTorrents(); };
+
+  // ---------- действия ----------
+  function openCache(hash) { closeAllModals(); cacheHash = hash; cacheReset(); fillCacheSelect(); location.hash = '#cache/' + hash; }
+  function dropTorrent(hash) { post('/torrents', { action: 'drop', hash: hash }, done('Торрент закрыт, кэш освобождён', loadTorrents)); }
+  function removeTorrent(hash) {
+    var t = torrentBy(hash);
+    if (!t) return;
+    ask({ title: 'Удалить торрент?', danger: true, ok: 'Удалить', text: '«' + esc(titleOf(t)) + '» пропадёт из списка сервера.' }, function () {
+      post('/api/torrents', { action: 'remove', hash: hash }, done('Торрент удалён', function () { closeModal('dt-modal'); loadTorrents(); }));
+    });
+  }
+  function cardMenu(t, from) {
+    var f = mainFile(t), items = [];
+    if (f) items.push({ label: filesOf(t).length > 1 ? 'Открыть самый большой файл' : 'Открыть', icon: 'play', href: playUrl(t, f) });
+    items.push({ label: 'Файлы и подробности', icon: 'info', fn: function () { openDetails(t.hash); } });
+    if (isActive(t)) {
+      items.push({ label: 'Кэш и читатели', icon: 'cache', fn: function () { openCache(t.hash); } });
+      items.push({ label: 'Закрыть и освободить кэш', icon: 'stop', fn: function () { dropTorrent(t.hash); } });
+    }
+    items.push({ label: 'Удалить', icon: 'del', danger: true, fn: function () { removeTorrent(t.hash); } });
+    openMenu(from, titleOf(t), items);
+  }
+  // Клики по карточкам и по окну торрента (у него data-hash на самом окне)
+  function torrentClick(ev) {
+    var el = up(ev.target, 'data-act', this.parentNode);
+    if (!el) return;
+    var act = el.getAttribute('data-act');
+    if (act === 'add') { $('add-open').click(); return; }
+    if (act === 'open') return;   // ссылка открывается сама
+    var card = up(el, 'data-hash', this.parentNode), hash = card && card.getAttribute('data-hash');
+    if (!hash) return;
+    if (act === 'sel') { toggleSelect(hash, el.checked, ev.shiftKey); return; }
+    ev.preventDefault();
+    if (act === 'details') { if (selecting || selCount()) toggleSelect(hash, !selected[hash], ev.shiftKey); else openDetails(hash); }
+    else if (act === 'menu') cardMenu(torrentBy(hash), el);
+    else if (act === 'cache') openCache(hash);
+    else if (act === 'drop') dropTorrent(hash);
+    else if (act === 'rem') removeTorrent(hash);
+    else if (act === 'watch') openPlayer(hash, el.getAttribute('data-id'));
+    else if (act === 'preload') {
+      el.textContent = 'Загружаю…';
+      el.disabled = true;
+      request('GET', '/stream?link=' + hash + '&index=' + el.getAttribute('data-id') + '&preload', null, function (err) {
+        el.textContent = err ? 'Повторить' : 'Готово';
+        el.disabled = false;
+        if (err) toast('Предзагрузка не удалась: ' + err, true);
+      });
+    }
+  }
+  $('tlist').onclick = torrentClick;
+  $('dt-body').onclick = torrentClick;
+
+  function torrentBy(hash) {
+    for (var i = 0; i < torrents.length; i++) if (torrents[i].hash === hash) return torrents[i];
+    return null;
+  }
+  function filesHtml(t) {
+    var files = filesOf(t);
+    if (!files.length) return '<div class="muted">Список файлов появится, когда придут метаданные</div>';
+    var html = '<div class="card-head"><h3>' + files.length + ' ' + plural(files.length, 'файл', 'файла', 'файлов') + '</h3>' +
+      '<a class="btn small right" href="/stream/' + encodeURIComponent((t.title || 'playlist') + '.m3u') + '?link=' + t.hash + '&m3u">Плейлист M3U</a></div><ul class="flist">';
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i], path = String(f.path || ''), name = baseName(path);
+      var dir = path.substring(0, path.length - name.length).replace(/\/$/, '');
+      html += '<li><span class="fname">' + esc(name) + '<small>' + bytes(f.length) + (dir ? ', ' + esc(dir) : '') + '</small></span>' +
+        '<span class="facts"><button class="btn small" type="button" data-act="preload" data-id="' + f.id + '">Предзагрузить</button>' +
+        '<a class="btn small' + (isVideo(f) ? '' : ' primary') + '" href="' + esc(playUrl(t, f)) + '" target="_blank" rel="noopener" data-act="open">Открыть</a>' +
+        (isVideo(f) ? '<button class="btn small primary" type="button" data-act="watch" data-id="' + f.id + '">Смотреть</button>' : '') + '</span></li>';
+    }
+    return html + '</ul>';
+  }
+
+  // ==================== плеер ====================
+  // Сначала файл играет сам браузер. Не открыл, не показал картинку или не
+  // декодировал звук (AC3, DTS в MKV) — подключается WASM-плеер TorrStream:
+  // он лежит на GitHub и скачивается только в этот момент
+  var WASM_BASE = 'https://cash94.github.io/msx/js/';
+  var AUDIO_CHECK = 1;   // секунд показа, после которых ясно, декодируется ли звук
+  var pl = null;         // открытый файл, null — плеер закрыт
+  var plIdle = null, plDrag = false, plTouch = false;
+
+  function isVideo(f) { return /\.(mkv|mp4|m4v|mov|webm|avi|ts|m2ts|mts|mpe?g|wmv|flv|3gp|ogv)$/i.test(f.path || ''); }
+  function clock(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = ('0' + s % 60).slice(-2);
+    return h ? h + ':' + ('0' + m).slice(-2) + ':' + sec : m + ':' + sec;
+  }
+  function stored(key, value) {
+    try {
+      if (value === undefined) return JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) { }
+    return null;
+  }
+
+  function openPlayer(hash, id) {
+    var t = torrentBy(hash), files = t ? filesOf(t).filter(isVideo) : [], at = -1;
+    for (var i = 0; i < files.length; i++) if (String(files[i].id) === String(id)) at = i;
+    if (at < 0) return;
+    openModal('pl-modal');
+    var vol = stored('ms_volume');
+    if (vol != null) $('pl-video').volume = vol;
+    plStart(t, files, at, {});
+  }
+
+  // keep — с чем шёл прошлый файл раздачи: у серий те же дорожки и те же кодеки
+  function plStart(t, files, at, keep) {
+    var f = files[at], pos = (stored('ms_positions') || {})[t.hash + ':' + f.id];
+    plStop();
+    pl = { t: t, f: f, files: files, at: at, url: location.origin + playUrl(t, f), mode: '', want: true, start: pos ? pos[0] : 0,
+      audio: keep.audio || 0, sub: keep.sub === undefined ? -1 : keep.sub, tracks: null, checked: false, silent: false, saved: 0, waitFrom: Date.now() };
+    $('pl-title').textContent = baseName(f.path);
+    $('pl-sub').textContent = pl.start ? 'Продолжаю с ' + clock(pl.start) : titleOf(t) === baseName(f.path) ? '' : titleOf(t);
+    $('pl-raw').href = playUrl(t, f);
+    $('pl-prev').disabled = at === 0;
+    $('pl-next').disabled = at === files.length - 1;
+    $('pl-prev').style.display = $('pl-next').style.display = files.length > 1 ? '' : 'none';
+    plMenu(false);
+    plWake();
+    if (keep.wasm) plWasm('', pl.start); else plNative(pl.start);
+    plPaint();
+  }
+
+  function plStop() {
+    var v = $('pl-video');
+    if (!pl) return;
+    plSave();
+    if (pl.prober) pl.prober.terminate();
+    pl = null;
+    if (window.WasmPlayback) WasmPlayback.detach();
+    v.removeAttribute('src');
+    v.load();
+    $('pl-subs').textContent = '';
+    $('pl-mid').className = 'pl-mid';
+  }
+
+  function plNative(at) {
+    var v = $('pl-video');
+    pl.mode = 'native'; pl.start = at; pl.waitFrom = Date.now();
+    v.removeAttribute('crossorigin');
+    v.src = pl.url;
+    plPlay();
+  }
+
+  // Запрет автозапуска — не ошибка: останется кнопка ▶
+  function plPlay() {
+    var me = pl, p;
+    if (!pl) return;
+    pl.want = true;
+    p = $('pl-video').play();
+    if (p && p.catch) p.catch(function (e) { if (pl === me && e && e.name === 'NotAllowedError') { pl.want = false; plPaint(); } });
+  }
+
+  // Слышен ли файл: свойство у каждого движка своё, нет ни одного — верим, что да
+  function plHasAudio(v) {
+    if (v.webkitAudioDecodedByteCount !== undefined) return v.webkitAudioDecodedByteCount > 0;
+    if (v.mozHasAudio !== undefined) return v.mozHasAudio;
+    return !v.audioTracks || v.audioTracks.length > 0;
+  }
+
+  // ---------- WASM ----------
+  function wasmMissing() {
+    if (typeof WebAssembly !== 'object' || typeof Worker !== 'function') return 'в этом браузере нет WebAssembly';
+    if (!window.MediaSource && !window.ManagedMediaSource) return 'в этом браузере нет MediaSource';
+    return '';
+  }
+  // Плеер TorrStream ждёт его глобальные имена — подставляем, как плагин для Lampa
+  function loadWasm(cb) {
+    var why = wasmMissing();
+    if (why) { cb(why); return; }
+    if (window.WasmPlayback) { cb(null); return; }
+    var ua = navigator.userAgent, apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    window.AppState = { platform: apple ? 'ios' : /Android/.test(ua) ? 'android' : /VIDAA|Hisense/i.test(ua) ? 'vidaa' : 'desktop', transcodingFullOnOff: true };
+    if (apple) window.AppState.applePlatform = 'apple';
+    window.tsLog = function () { };
+    window.getAuthHeaders = function () { return {}; };
+    window.tsWorkerUrl = function (name) {
+      return URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(WASM_BASE + name) + ');'], { type: 'application/javascript' }));
+    };
+    var s = document.createElement('script');
+    s.src = WASM_BASE + 'wasm-playback.js';
+    s.onload = function () { cb(window.WasmPlayback ? null : 'модуль повреждён'); };
+    s.onerror = function () { s.parentNode.removeChild(s); cb('не удалось скачать модуль с cash94.github.io — проверьте интернет'); };
+    document.head.appendChild(s);
+  }
+
+  // why — почему браузер не справился сам; пусто — так выбрал зритель
+  function plWasm(why, at) {
+    var me = pl, v = $('pl-video');
+    if (window.WasmPlayback) WasmPlayback.detach();
+    pl.mode = 'wasm'; pl.start = at; pl.waitFrom = Date.now(); pl.why = why;
+    v.removeAttribute('src');
+    v.load();
+    loadWasm(function (err) {
+      if (pl !== me || me.mode !== 'wasm') return;
+      if (err) { plGiveUp(err); return; }
+      v.crossOrigin = 'anonymous';   // без него Chrome не примет дорожки субтитров модуля
+      WasmPlayback.attach(v, me.url, {
+        audio: me.audio, time: at, size: +me.f.length || 0,
+        onInfo: function (m) { if (pl === me) { me.tracks = plTracks(m); if ($('pl-menu').className === 'pl-menu on') plMenu(true); } },
+        onError: function (code, msg) { if (pl === me) plGiveUp(code === 'ts' ? 'MPEG-TS в браузере не разобрать' : msg || code); }
+      });
+    });
+  }
+
+  // WASM не смог. Если без него была хотя бы картинка — возвращаемся к ней
+  function plGiveUp(msg) {
+    if (pl.silent) {
+      pl.silent = false; pl.checked = true;
+      toast('Звук этого файла браузер не играет: ' + msg, true);
+      plNative($('pl-video').currentTime || pl.start);
+      return;
+    }
+    pl.mode = 'error'; pl.want = false;
+    $('pl-text').textContent = (pl.why ? pl.why + ', а WASM-плеер не справился: ' : 'Не удалось воспроизвести: ') + msg + '. Можно открыть файл во внешнем плеере.';
+    $('pl-mid').className = 'pl-mid on err';
+    plWake();
+  }
+
+  function plTracks(info) {
+    var out = { audio: [], subs: [] }, list = info.streams || [];
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i], to = x.type === 'audio' ? out.audio : x.type === 'subtitle' ? out.subs : null;
+      if (!to) continue;
+      var lang = x.lang && x.lang !== 'und' ? String(x.lang).toUpperCase() : '', ch = { 1: '1.0', 2: '2.0', 6: '5.1', 8: '7.1' }[x.channels] || '';
+      var name = [x.title, lang].filter(Boolean).join(' · ') || 'Дорожка ' + (to.length + 1);
+      to.push({ name: name, note: String(x.codec || '').toUpperCase() + (ch ? ' ' + ch : ''), off: x.type === 'subtitle' && !x.text });
+    }
+    return out;
+  }
+
+  // Дорожки файла, который играет сам браузер: он их не показывает, поэтому
+  // заголовок читает тот же воркер, до показа дело не доходит
+  function plProbe() {
+    var me = pl, timer;
+    if (pl.prober || pl.tracks) return;
+    function end(tracks) {
+      clearTimeout(timer);
+      if (me.prober) { me.prober.terminate(); me.prober = null; }
+      if (pl !== me) return;
+      me.tracks = me.tracks || tracks || { audio: [], subs: [], failed: true };
+      if ($('pl-menu').className === 'pl-menu on') plMenu(true);
+    }
+    loadWasm(function (err) {
+      if (pl !== me || me.tracks || me.prober) return;
+      if (err) { end(null); return; }
+      me.prober = new Worker(window.tsWorkerUrl('wasm-audio-worker.js'));
+      timer = setTimeout(end, 30000);
+      me.prober.onmessage = function (ev) { if (ev.data.type === 'info') end(plTracks(ev.data)); else if (ev.data.type === 'error') end(null); };
+      me.prober.onerror = function () { end(null); };
+      me.prober.postMessage({ type: 'open', url: me.url, base: WASM_BASE + 'wasm-audio', audio: 0, time: 0, encode: 'aac', lowMem: true, dspOff: true, auth: '',
+        native: { dts: 'dts', dca: 'dts', truehd: 'mlpa', mlp: 'mlpa', ac3: 'ac-3', eac3: 'ec-3', flac: 'flac', opus: 'opus' } });
+    });
+  }
+
+  function plMenu(on) {
+    var m = $('pl-menu'), html = '';
+    m.className = on ? 'pl-menu on' : 'pl-menu';
+    $('pl-tracks').classList[on ? 'add' : 'remove']('on');
+    if (!on) return;
+    var tr = pl.tracks;
+    if (!tr) { m.innerHTML = '<p>Читаю дорожки файла…</p>'; plProbe(); return; }
+    if (tr.failed) { pl.tracks = null; m.innerHTML = '<p>Дорожки прочитать не удалось.</p>'; return; }
+    function row(kind, i, name, note, sel, off) {
+      return '<button type="button" data-' + kind + '="' + i + '" class="' + (sel ? 'on' : '') + '"' + (off ? ' disabled' : '') + '><span>' + esc(name) + (note ? ' <span class="muted">' + esc(note) + '</span>' : '') + '</span></button>';
+    }
+    html = '<h3>Звук</h3>' + (tr.audio.length ? '' : '<p>В файле нет звука.</p>');
+    for (var i = 0; i < tr.audio.length; i++) html += row('audio', i, tr.audio[i].name, tr.audio[i].note, i === pl.audio);
+    html += '<h3>Субтитры</h3>' + row('subs', -1, 'Выключены', '', pl.sub < 0);
+    for (var j = 0; j < tr.subs.length; j++) html += row('subs', j, tr.subs[j].name, tr.subs[j].note + (tr.subs[j].off ? ', картинками' : ''), j === pl.sub, tr.subs[j].off);
+    m.innerHTML = html;
+  }
+  $('pl-menu').onclick = function (ev) {
+    var el = up(ev.target, 'data-audio', this) || up(ev.target, 'data-subs', this), v = $('pl-video');
+    if (!el || !pl || el.disabled) return;
+    var a = el.getAttribute('data-audio');
+    if (a != null) {
+      if (+a === pl.audio) return;
+      pl.audio = +a;
+      if (pl.mode === 'wasm') { pl.waitFrom = Date.now(); WasmPlayback.switchAudio(pl.audio); } else plWasm('', v.currentTime);
+    } else {
+      pl.sub = +el.getAttribute('data-subs');
+      // Встроенные субтитры достаёт только WASM: сам браузер их не отдаёт
+      if (pl.sub >= 0 && pl.mode !== 'wasm') plWasm('', v.currentTime);
+      plSubs();
+    }
+    plMenu(true);
+  };
+
+  // Реплики рисуем сами: у ::cue размер и место у каждого браузера свои, и панель их закрывает
+  function plSubs() {
+    var box = $('pl-subs'), list = $('pl-video').textTracks, html = document.createElement('div'), tr;
+    for (var i = 0; i < list.length; i++) {
+      var mode = pl && pl.mode === 'wasm' && i === pl.sub ? 'hidden' : 'disabled';
+      if (list[i].mode !== mode) list[i].mode = mode;
+      if (mode === 'hidden') tr = list[i];
+    }
+    for (var j = 0; tr && tr.activeCues && j < tr.activeCues.length; j++) {
+      var line = document.createElement('div');
+      line.appendChild(tr.activeCues[j].getCueAsHTML());
+      html.appendChild(line);
+    }
+    if (box.innerHTML !== html.innerHTML) box.innerHTML = html.innerHTML;
+  }
+
+  // ---------- позиция ----------
+  function plSave() {
+    var v = $('pl-video'), d = v.duration, at = v.currentTime;
+    if (!pl || !(d > 0) || !isFinite(d) || !v.readyState) return;
+    var all = stored('ms_positions') || {}, key = pl.t.hash + ':' + pl.f.id;
+    delete all[key];
+    if (at > 30 && at < d * 0.95) all[key] = [Math.floor(at), Math.floor(d)];
+    var keys = Object.keys(all);
+    while (keys.length > 200) delete all[keys.shift()];
+    stored('ms_positions', all);
+    pl.saved = Date.now();
+  }
+
+  // ---------- панель ----------
+  function plWake() {
+    clearTimeout(plIdle);
+    $('pl').classList.remove('idle');
+    plIdle = setTimeout(function () {
+      if (pl && pl.mode !== 'error' && pl.want && !plDrag && $('pl-menu').className === 'pl-menu') $('pl').classList.add('idle');
+    }, 3000);
+  }
+  function plRange(el, p, b) { el.style.setProperty('--p', p + '%'); el.style.setProperty('--b', Math.max(p, b) + '%'); }
+
+  function plPaint() {
+    var v = $('pl-video'), d = isFinite(v.duration) ? v.duration || 0 : 0, at = v.readyState ? v.currentTime : pl ? pl.start : 0, b = 0;
+    if (!pl) return;
+    for (var i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= at + 0.5) b = Math.max(b, v.buffered.end(i));
+    if (!plDrag) { $('pl-seek').value = d ? at * 1000 / d : 0; $('pl-cur').textContent = clock(at); }
+    plRange($('pl-seek'), $('pl-seek').value / 10, pct(b, d));
+    $('pl-dur').textContent = clock(d);
+    setHtml('pl-play', icon(pl.want ? 'pause' : 'play'));
+    $('pl-play').setAttribute('aria-label', pl.want ? 'Пауза' : 'Воспроизвести');
+    var mute = v.muted || !v.volume;
+    setHtml('pl-mute', icon(mute ? 'mute' : 'vol'));
+    $('pl-vol').value = v.muted ? 0 : v.volume;
+    plRange($('pl-vol'), $('pl-vol').value * 100, 0);
+    if (pl.mode === 'error') return;
+    // Ждём данные: сразу не показываем, чтобы не мигало на перемотке
+    var wait = (v.readyState < 3 || v.seeking) && !v.ended;
+    if (!wait) pl.waitFrom = 0; else if (!pl.waitFrom) pl.waitFrom = Date.now();
+    var on = wait && Date.now() - pl.waitFrom > 400, t = on && torrentBy(pl.t.hash), text = '';
+    if (t && isActive(t)) text = (t.stat === 1 ? 'Метаданные' : t.download_speed > 0 ? speed(t.download_speed) : 'Подключаюсь') + ' · пиров ' + (t.active_peers || 0);
+    if (on && pl.mode === 'wasm' && !pl.tracks) text = 'Подключаю WASM-плеер…' + (text ? '\n' + text : '');
+    if (on) $('pl-text').textContent = text;
+    $('pl-mid').className = on ? 'pl-mid on' : 'pl-mid';
+  }
+
+  function plSeek(to) {
+    var v = $('pl-video');
+    if (!pl || !v.duration) return;
+    v.currentTime = Math.max(0, Math.min(v.duration - 1, to));
+    plWake();
+    plPaint();
+  }
+  function plToggle() {
+    if (!pl || pl.mode === 'error') return;
+    if (pl.want) { pl.want = false; $('pl-video').pause(); } else plPlay();
+    plWake();
+    plPaint();
+  }
+  function plStep(d) {
+    if (pl && pl.files[pl.at + d]) plStart(pl.t, pl.files, pl.at + d, { audio: pl.audio, sub: pl.sub, wasm: pl.mode === 'wasm' });
+  }
+  function plVolume(value) {
+    var v = $('pl-video');
+    v.muted = false;
+    v.volume = Math.max(0, Math.min(1, value));
+    stored('ms_volume', v.volume);
+    plWake();
+    plPaint();
+  }
+  function plFull() {
+    var box = $('pl'), v = $('pl-video'), now = document.fullscreenElement || document.webkitFullscreenElement;
+    if (now) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else if (box.requestFullscreen || box.webkitRequestFullscreen) (box.requestFullscreen || box.webkitRequestFullscreen).call(box);
+    else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();   // iPhone: во весь экран умеет только само видео
+  }
+
+  (function () {
+    var v = $('pl-video'), box = $('pl');
+    v.addEventListener('loadedmetadata', function () {
+      if (!pl || pl.mode !== 'native') return;
+      if (pl.start > 0) v.currentTime = pl.start;
+      if (!v.videoWidth) plWasm('Браузер не показывает видео этого файла', pl.start);
+    });
+    v.addEventListener('canplay', function () { if (pl && pl.want && v.paused) plPlay(); });
+    v.addEventListener('error', function () {
+      if (pl && pl.mode === 'native' && v.getAttribute('src')) plWasm('Браузер не открыл этот файл', v.currentTime || pl.start);
+    });
+    v.addEventListener('timeupdate', function () {
+      if (!pl) return;
+      if (pl.mode === 'native' && !pl.checked && !v.seeking) {
+        if (pl.playFrom === undefined || v.currentTime < pl.playFrom) pl.playFrom = v.currentTime;
+        if (v.currentTime - pl.playFrom >= AUDIO_CHECK) {
+          pl.checked = true;
+          if (!plHasAudio(v)) { pl.silent = true; plWasm('Браузер не играет звук этого файла', pl.playFrom); return; }
+        }
+      }
+      if (Date.now() - pl.saved > 5000) plSave();
+    });
+    v.addEventListener('seeking', function () { if (pl) pl.playFrom = undefined; });
+    // Пауза не нашей кнопкой: наушники, клавиша на клавиатуре, полный экран iPhone
+    v.addEventListener('pause', function () { if (pl && !v.ended && !v.seeking && v.readyState > 2) { pl.want = false; plWake(); plPaint(); } });
+    v.addEventListener('playing', function () { if (pl) { pl.want = true; plWake(); plPaint(); } });
+    v.addEventListener('ended', function () {
+      if (!pl) return;
+      plSave();
+      if (pl.files[pl.at + 1]) plStep(1); else { pl.want = false; plWake(); plPaint(); }
+    });
+    setInterval(function () { if (pl) { plPaint(); plSubs(); } }, 250);
+
+    box.addEventListener('pointerdown', function (ev) { plTouch = ev.pointerType === 'touch'; });
+    box.addEventListener('pointermove', function (ev) { if (ev.pointerType !== 'touch') plWake(); });
+    v.onclick = function () {
+      if ($('pl-menu').className === 'pl-menu on') plMenu(false);
+      else if (!plTouch) plToggle();
+      else if (box.classList.contains('idle')) plWake();
+      else if (pl && pl.want) { clearTimeout(plIdle); box.classList.add('idle'); }
+    };
+    v.ondblclick = function () { if (!plTouch) plFull(); };
+    // После мыши фокус — на окне, иначе пробел снова нажмёт последнюю кнопку
+    box.addEventListener('click', function (ev) { if (pl && ev.detail && up(ev.target, 'type', box)) { plWake(); box.focus(); } });
+    $('pl-play').onclick = plToggle;
+    $('pl-back').onclick = function () { plSeek(v.currentTime - 10); };
+    $('pl-fwd').onclick = function () { plSeek(v.currentTime + 10); };
+    $('pl-prev').onclick = function () { plStep(-1); };
+    $('pl-next').onclick = function () { plStep(1); };
+    $('pl-mute').onclick = function () { v.muted = !v.muted; plPaint(); };
+    $('pl-vol').oninput = function () { plVolume(+this.value); };
+    $('pl-full').onclick = plFull;
+    $('pl-tracks').onclick = function () { if (pl) { plMenu($('pl-menu').className === 'pl-menu'); plWake(); } };
+    $('pl-retry').onclick = function () { if (pl) plStart(pl.t, pl.files, pl.at, { audio: pl.audio, sub: pl.sub }); };
+    $('pl-seek').oninput = function () { plDrag = true; $('pl-cur').textContent = clock(this.value * (v.duration || 0) / 1000); plWake(); plPaint(); };
+    $('pl-seek').onchange = function () { plDrag = false; plSeek(this.value * (v.duration || 0) / 1000); };
+
+    box.addEventListener('keydown', function (ev) {
+      var k = ev.key, code = ev.code, used = true;
+      if (!pl || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+      if (k === 'Escape' && $('pl-menu').className === 'pl-menu on') plMenu(false);
+      else if ((k === ' ' || k === 'Enter') && /^(BUTTON|A)$/.test(ev.target.tagName)) return;   // нажмётся сама кнопка
+      else if (k === ' ' || code === 'KeyK') plToggle();
+      else if (k === 'ArrowLeft') plSeek(v.currentTime - 10);
+      else if (k === 'ArrowRight') plSeek(v.currentTime + 10);
+      else if (k === 'ArrowUp') plVolume(v.volume + 0.1);
+      else if (k === 'ArrowDown') plVolume(v.volume - 0.1);
+      else if (code === 'KeyF') plFull();
+      else if (code === 'KeyM') { v.muted = !v.muted; plPaint(); }
+      else if (k === 'Home') plSeek(0);
+      else { if (k === 'Tab') plWake(); used = false; }
+      if (used) { ev.preventDefault(); ev.stopPropagation(); }
+    });
+    onModalClose['pl-modal'] = function () {
+      if (document.fullscreenElement || document.webkitFullscreenElement) plFull();
+      plStop();
+    };
+    window.addEventListener('pagehide', plSave);
+  })();
+
+
+  // ==================== окно «Добавить торрент» ====================
+  var addType = '', addTitleTouched = false;
+
+  // Info-хэш из magnet (hex или base32) или голого хэша — для «уже есть»
+  function linkHash(s) {
+    var m = /urn:btih:([0-9a-f]{40}|[a-z2-7]{32})/i.exec(s) || /^([0-9a-f]{40})$/i.exec(s);
+    if (!m) return '';
+    var h = m[1];
+    if (h.length === 40) return h.toLowerCase();
+    var abc = 'abcdefghijklmnopqrstuvwxyz234567', bits = '', out = '';
+    h = h.toLowerCase();
+    for (var i = 0; i < h.length; i++) { var v = abc.indexOf(h.charAt(i)); bits += ('00000' + v.toString(2)).slice(-5); }
+    for (var j = 0; j + 4 <= bits.length; j += 4) out += parseInt(bits.substr(j, 4), 2).toString(16);
+    return out;
+  }
+  // Название из dn= magnet-ссылки
+  function linkTitle(s) {
+    var m = /[?&]dn=([^&]+)/i.exec(s);
+    if (!m) return '';
+    try { return decodeURIComponent(m[1].replace(/\+/g, ' ')).trim(); } catch (e) { return ''; }
+  }
+  // «1, 2, 4–6» → [1, 2, 4, 5, 6]; null — ошибка в записи
+  function parseSeasons(s) {
+    var out = [], parts = s.split(/[,;\s]+/);
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (!p) continue;
+      var m = /^(\d{1,3})(?:[-–—](\d{1,3}))?$/.exec(p);
+      if (!m) return null;
+      var a = +m[1], b = m[2] ? +m[2] : a;
+      if (b < a || b - a > 100) return null;
+      for (var n = a; n <= b; n++) if (out.indexOf(n) < 0) out.push(n);
+    }
+    return out.sort(function (x, y) { return x - y; });
+  }
+
+  function setAddType(v) {
+    addType = v;
+    var b = $('add-type').getElementsByTagName('button');
+    for (var i = 0; i < b.length; i++) b[i].className = b[i].getAttribute('data-v') === v ? 'on' : '';
+    $('add-seasons-box').style.visibility = v === 'tv' ? '' : 'hidden';
+  }
+  // Повторный клик по выбранному типу снимает его
+  $('add-type').onclick = function (ev) {
+    var v = ev.target && ev.target.getAttribute('data-v');
+    if (v) setAddType(addType === v ? '' : v);
+  };
+
+  function addPreview() {
+    var url = $('add-poster').value.trim(), title = $('add-title').value.trim() || linkTitle($('add-link').value);
+    var letter = esc((title.replace(/^[^0-9A-Za-zА-Яа-яЁё]+/, '').charAt(0) || '+').toUpperCase());
+    var box = $('add-pv');
+    if (!url) { box.innerHTML = letter; $('add-pv-note').textContent = 'Постер появится здесь'; return; }
+    if (box.getAttribute('data-src') === url && box.getElementsByTagName('img').length) return;
+    box.setAttribute('data-src', url);
+    $('add-pv-note').textContent = 'Загрузка…';
+    var img = new Image();
+    img.onload = function () { if (box.getAttribute('data-src') === url) $('add-pv-note').textContent = img.naturalWidth + '×' + img.naturalHeight; };
+    img.onerror = function () { if (box.getAttribute('data-src') !== url) return; box.innerHTML = letter; $('add-pv-note').innerHTML = '<span class="err-text">Картинка не загрузилась</span>'; };
+    img.src = url;
+    img.alt = '';
+    box.innerHTML = '';
+    box.appendChild(img);
+  }
+
+  function addLinkCheck() {
+    var link = $('add-link').value.trim(), hint = $('add-link-hint'), h = linkHash(link);
+    if (!addTitleTouched) $('add-title').value = linkTitle(link);
+    var have = h && torrentBy(h);
+    if (have) {
+      hint.className = 'warn';
+      hint.textContent = 'Уже есть на сервере: «' + (have.title || have.name || h) + '»';
+    } else {
+      hint.className = '';
+      hint.textContent = 'Подойдёт magnet-ссылка, хэш из 40 знаков или адрес .torrent-файла';
+    }
+    addPreview();
+  }
+  $('add-link').oninput = addLinkCheck;
+  $('add-title').oninput = function () { addTitleTouched = this.value.trim() !== ''; addPreview(); };
+  $('add-poster').oninput = addPreview;
+  // Ссылка на themoviedb.org — сразу id и тип
+  $('add-tmdb').oninput = function () {
+    var m = /themoviedb\.org\/(movie|tv)\/(\d+)/i.exec(this.value);
+    if (m) { this.value = m[2]; setAddType(m[1].toLowerCase()); }
+  };
+  $('add-open').onclick = function () {
+    $('add-form').reset();
+    addTitleTouched = false;
+    setAddType('');
+    $('add-msg').textContent = '';
+    $('add-pv').removeAttribute('data-src');
+    addLinkCheck();
+    openModal('add-modal', $('add-link'));
+  };
+
+  $('add-form').onsubmit = function (ev) {
+    ev.preventDefault();
+    var link = $('add-link').value.trim(), msg = $('add-msg');
+    function fail(text, field) { msg.innerHTML = '<span class="err-text">' + esc(text) + '</span>'; if (field) $(field).focus(); }
+    if (!link) return fail('Вставьте magnet-ссылку, хэш или ссылку на .torrent', 'add-link');
+    var tmdb = $('add-tmdb').value.trim();
+    if (tmdb && !/^\d+$/.test(tmdb)) return fail('TMDB ID — число, например 603', 'add-tmdb');
+    if (tmdb && !addType) return fail('Укажите тип — фильм или сериал: без него id TMDB не найти');
+    var seasons = addType === 'tv' ? parseSeasons($('add-seasons').value.trim()) : [];
+    if (seasons === null) return fail('Сезоны — числа через запятую, диапазон через дефис: 1, 2, 4–6', 'add-seasons');
+    var body = { action: 'add', link: link, save_to_db: $('add-save').checked };
+    var title = $('add-title').value.trim(), poster = $('add-poster').value.trim();
+    if (title) body.title = title;
+    if (poster) body.poster = poster;
+    if (addType) body.category = addType;
+    if (tmdb) body.tmdb_id = +tmdb;
+    if (seasons.length) body.seasons = seasons;
+    var btn = $('add-submit');
+    btn.disabled = true;
+    msg.textContent = 'Добавляю… Метаданные могут прийти не сразу';
+    post('/torrents', body, function (err, t) {
+      btn.disabled = false;
+      if (err) return fail(err);
+      closeModal('add-modal');
+      toast('Добавлен: ' + ((t && (t.title || t.name || t.hash)) || ''));
+      loadTorrents();
+    });
+  };
+
+
+  // ==================== окно торрента ====================
+  // Каркас строится один раз (файлы, постер), раз в секунду — только части
+  var dtHash = null, dtCache = null, dtBusy = false, dtSkel = '';
+  onModalClose['dt-modal'] = function () { dtHash = null; dtCache = null; };
+  function openDetails(hash) {
+    dtHash = hash; dtCache = null; dtSkel = '';
+    $('dt-body').scrollTop = 0;
+    renderDetails();
+    openModal('dt-modal');
+    loadDtCache();
+  }
+  function renderDetails() {
+    if (!dtHash) return;
+    var t = torrentBy(dtHash);
+    if (!t) { closeModal('dt-modal'); return; }
+    var title = titleOf(t), files = filesOf(t), active = isActive(t);
+    var skel = t.hash + '|' + files.length + '|' + (t.poster || '') + '|' + title;
+    if (dtSkel !== skel) {
+      dtSkel = skel;
+      $('dt-title').textContent = title;
+      $('dt-title').title = title;
+      $('dt-body').setAttribute('data-hash', t.hash);
+      $('dt-body').innerHTML =
+        '<div class="dt-top"><div class="pv"><div class="pimg">' + posterHtml(t) + '</div></div><div>' +
+          '<div class="dt-chips" id="dt-chips"></div><dl class="dt-nums" id="dt-stats"></dl>' +
+          '<div class="mono dt-hash">' + esc(t.hash) + '</div>' +
+          '<div class="row" id="dt-acts"></div></div></div>' +
+        '<div class="dt-sec" id="dt-view"><div class="card-head"><h3>Сейчас смотрят</h3></div><ul class="vlist" id="dt-viewers"></ul></div>' +
+        '<div class="dt-sec" id="dt-cache-box"><div class="card-head"><h3>Кэш</h3><span class="muted" id="dt-cache-cap"></span></div>' +
+          '<canvas id="dt-snake"></canvas></div>' +
+        '<div class="dt-sec">' + filesHtml(t) + '</div>';
+    }
+    setHtml('dt-chips', '<span class="pill ' + (STAT_CLASS[t.stat] || '') + '">' + esc(statusOf(t)) + '</span><span class="muted">' + esc(metaText(t)) + '</span>' +
+      (t.tmdb_id ? '<span class="muted">TMDB ' + esc(t.tmdb_id) + '</span>' : ''));
+    setHtml('dt-stats', active ? '<div><dt>Загрузка</dt><dd>' + speed(t.download_speed) + '</dd></div><div><dt>Отдача</dt><dd>' + speed(t.upload_speed) + '</dd></div>' +
+      '<div><dt>Пиры</dt><dd>' + (t.active_peers || 0) + ' из ' + (t.total_peers || 0) + '</dd></div><div><dt>Сиды</dt><dd>' + (t.connected_seeders || 0) + '</dd></div>' : '');
+    setHtml('dt-acts', (active ? '<button class="btn small" type="button" data-act="cache">Кэш и читатели</button><button class="btn small" type="button" data-act="drop" title="Кэш освободится">Закрыть торрент</button>' : '') +
+      '<button class="btn small danger" type="button" data-act="rem">Удалить</button>');
+    var v = viewersOf(t.hash), vh = '';
+    for (var i = 0; i < v.length; i++)
+      vh += '<li><span class="dot"></span><div class="who"><b>' + esc(v[i].name) + '</b><small title="' + esc(v[i].file) + '">' + esc(v[i].file) + '</small></div>' +
+        '<div class="rate">' + speed(v[i].rate) + '<small>' + duration(v[i].seconds) + '</small></div></li>';
+    show('dt-view', v.length);
+    setHtml('dt-viewers', vh);
+    show('dt-cache-box', active);
+    if (active && dtCache && dtCache.Hash === t.hash) drawDtSnake();
+  }
+  function loadDtCache() {
+    var t = dtHash && torrentBy(dtHash);
+    if (!t || !isActive(t) || dtBusy) return;
+    dtBusy = true;
+    post('/cache', { action: 'get', hash: dtHash }, function (err, c) {
+      dtBusy = false;
+      if (err || !c || !c.Hash || c.Hash !== dtHash) return;
+      dtCache = c;
+      drawDtSnake();
+    });
+  }
+  function drawDtSnake() {
+    var cv = $('dt-snake'), c = dtCache;
+    if (!cv || !c || !c.PiecesCount) return;
+    drawSnake(cv, c, isPhone() ? 14 : 16, 3, isPhone() ? 6 : 5);
+    $('dt-cache-cap').textContent = bytes(c.Filled) + ' из ' + bytes(c.Capacity);
+  }
+
+  // ==================== кэш ====================
+  var cacheHash = null, cacheData = null, cacheBusy = false, peersTick = 0, lastPeers = null;
+
+  function fillCacheSelect() {
+    var sel = $('cache-hash'), active = [], html = '';
+    for (var i = 0; i < torrents.length; i++) if (torrents[i].download_speed !== undefined) active.push(torrents[i]);
+    if (!cacheHash && active.length) cacheHash = active[0].hash;
+    var found = false;
+    for (var j = 0; j < active.length; j++) {
+      if (active[j].hash === cacheHash) found = true;
+      html += '<option value="' + esc(active[j].hash) + '"' + (active[j].hash === cacheHash ? ' selected' : '') + '>' + esc(titleOf(active[j])) + '</option>';
+    }
+    if (cacheHash && !found) html = '<option value="' + esc(cacheHash) + '" selected>' + esc(torrentBy(cacheHash) ? titleOf(torrentBy(cacheHash)) : cacheHash) + ' (закрыт)</option>' + html;
+    if (!html) html = '<option value="">Нет открытых торрентов</option>';
+    if (sel.innerHTML !== html) sel.innerHTML = html;
+  }
+  $('cache-hash').onchange = function () { cacheHash = this.value || null; cacheReset(); showTab('cache', cacheHash); };
+
+  function cacheReset() { cacheData = null; lastPeers = null; cacheSkeletonHash = null; peersTick = 0; }
+  function cacheEmpty(html) { cacheSkeletonHash = null; $('cache-body').innerHTML = '<div class="card"><div class="empty">' + html + '</div></div>'; }
+
+  function loadCache() {
+    if (!cacheHash) { cacheEmpty('<b>Открытых торрентов нет</b>Начните просмотр, и здесь будет видно, что скачано и кто смотрит'); return; }
+    if (cacheBusy) return;
+    cacheBusy = true;
+    var asked = cacheHash;
+    var withPeers = (peersTick++ % 3) === 0;   // пиры — раз в 3 обновления
+    post('/cache', { action: 'get', hash: cacheHash, peers: withPeers }, function (err, c) {
+      cacheBusy = false;
+      if (asked !== cacheHash) { loadCache(); return; }
+      if (err) { cacheEmpty('<b>Кэш не загрузился</b>' + esc(err)); return; }
+      if (!c || !c.Hash || c.Closed) { cacheEmpty('<b>Торрент закрыт</b>Выберите другой в списке сверху или откройте этот снова'); return; }
+      if (c.Peers) lastPeers = c.Peers;
+      cacheData = c;
+      renderCache();
+    });
+  }
+
+  // Каркас вкладки строится один раз на торрент, дальше обновляются только
+  // блоки и canvas: перерисовка целиком раз в секунду мигала и сбрасывала прокрутку
+  var cacheSkeletonHash = null, mapScope = 'file';
+  function cacheSkeleton(hash) {
+    if (cacheSkeletonHash === hash && $('c-sum')) return;
+    cacheSkeletonHash = hash;
+    $('cache-body').innerHTML =
+      '<div class="card" id="c-sum"></div><div class="cols">' +
+      '<div class="card"><div class="card-head"><h2><span class="hide-sm">Карта кусков</span><span class="show-sm">Вокруг места просмотра</span></h2>' +
+        '<div class="seg right hide-sm" id="map-scope"><button type="button" data-s="file"' + (mapScope === 'file' ? ' class="on"' : '') + '>Файл</button><button type="button" data-s="all"' + (mapScope === 'all' ? ' class="on"' : '') + '>Весь торрент</button></div></div>' +
+        '<div class="legend">' +
+          '<span><i style="background:var(--ok)"></i>готов</span><span><i style="background:var(--part)"></i>качается</span>' +
+          '<span><i style="background:var(--win2)"></i>на очереди</span><span><i style="background:var(--empty)"></i>не нужен сейчас</span>' +
+          '<span><i class="ring"></i>здесь смотрят</span></div>' +
+        '<div class="map-cap" id="strip-title"></div><canvas id="strip" height="34"></canvas>' +
+        '<div class="map-cap hide-sm" id="map-title"></div><canvas id="map"></canvas>' +
+        '<div class="map-info" id="map-info">Нажмите на кусок, чтобы узнать о нём</div></div>' +
+      '<div class="card"><div class="card-head"><h2>Кто читает</h2><span class="muted" id="c-readers-sum"></span></div><div id="c-readers"></div></div></div>' +
+      '<div class="card"><div class="card-head"><h2>Пиры</h2><span class="muted" id="c-peers-sum"></span></div><div id="c-peers"></div></div>';
+    var segs = $('map-scope').getElementsByTagName('button');
+    for (var i = 0; i < segs.length; i++) segs[i].onclick = function () {
+      mapScope = this.getAttribute('data-s');
+      for (var j = 0; j < segs.length; j++) segs[j].className = segs[j] === this ? 'on' : '';
+      if (cacheData) drawMap(cacheData);
+    };
+  }
+
+
+  // Плитка сводки: подпись, крупное значение, мелкая строка под ним
+  function tile(k, v, sub, cls) {
+    return '<div class="tile' + (cls ? ' ' + cls : '') + '"><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div>' +
+      (sub ? '<div class="s">' + sub + '</div>' : '') + '</div>';
+  }
+
+  function renderCache() {
+    var c = cacheData, t = c.Torrent || {}, pl = c.PiecesLength;
+    var readers = c.Readers || [];
+    var completed = 0, partial = 0;
+    for (var k in c.Pieces) { if (c.Pieces[k].Completed) completed++; else partial++; }
+    cacheSkeleton(c.Hash);
+    var fill = pct(c.Filled, c.Capacity);
+
+    setHtml('c-sum', '<div class="card-head"><h2 class="sum-title">' + esc(t.title || c.Hash) + '</h2>' +
+      '<span class="pill ' + (t.download_speed > 0 ? 'ok' : 'info') + '">' + esc(statusOf(t)) + '</span></div>' +
+      '<div class="tiles">' +
+        tile('Загрузка', esc(speed(t.download_speed)), 'отдача ' + esc(speed(t.upload_speed))) +
+        tile('Пиры', (t.active_peers || 0) + '<small> сидов ' + (t.connected_seeders || 0) + '</small>',
+          'подключаются ' + (t.half_open_peers || 0) + ', ждут ' + (t.pending_peers || 0)) +
+        tile('Кэш', esc(bytes(c.Filled)) + '<small> ' + fill.toFixed(0) + '\u00a0%</small>',
+          'из ' + esc(bytes(c.Capacity)) + '<span class="meter"><i style="width:' + fill + '%"></i></span>') +
+        tile('Куски', completed + '<small> готово</small>', 'качается ' + partial + ', каждый ' + esc(bytes(pl))) +
+      '</div>' +
+      '<div class="sum-foot muted">Вперёд загружается ' + esc(bytes(c.ReadAheadPieces * pl)) + ' от места просмотра, позади остаётся ' + esc(bytes(c.BehindPieces * pl)) + '.</div>');
+
+    var watching = 0;
+    for (var w = 0; w < readers.length; w++) if (readerKind(readers[w]) === 'watch') watching++;
+    setHtml('c-readers-sum', readers.length ? ('смотрят ' + watching + (readers.length > watching ? ', всего ' + readers.length : '')) : '');
+    var rh = readers.length ? '' : '<div class="muted">Сейчас никто не читает, кэш только хранит скачанное.</div>';
+    var sorted = readers.slice().sort(function (a, b) { return kindOrder(a) - kindOrder(b) || (b.Seq || 0) - (a.Seq || 0); });
+    for (var i = 0; i < sorted.length; i++) rh += readerCard(sorted[i]);
+    setHtml('c-readers', rh);
+    setHtml('c-peers-sum', lastPeers ? peersSummary(lastPeers) : '');
+    setHtml('c-peers', peersList(lastPeers));
+    drawStrip(c);
+    drawMap(c);
+  }
+
+  function readerKind(r) { return r.Kind; }
+  function kindOrder(r) { return ['watch', 'preload', 'ghost', 'other'].indexOf(readerKind(r)); }
+  var KIND_NAMES = { watch: ['смотрит', 'ok'], preload: ['предзагрузка', 'info'], ghost: ['пауза', ''], other: ['ждёт', ''] };
+
+  function readerCard(r) {
+    var posPct = pct(r.Pos, r.FileLength), winPct = Math.min(100 - posPct, pct(r.Window, r.FileLength));
+    var aheadPct = Math.min(winPct, pct(r.Ahead, r.FileLength));
+    var ready = r.Window > 0 ? pct(r.Ahead, r.Window) : 100;
+    var kind = KIND_NAMES[readerKind(r)] || KIND_NAMES.other;
+    return '<div class="rd ' + readerKind(r) + '">' +
+      '<div class="rd-head"><div class="rd-name" title="' + esc(r.Path) + '">' + esc(baseName(r.Path)) + '</div>' +
+        '<span class="pill ' + kind[1] + '">' + kind[0] + '</span></div>' +
+      '<div class="track" title="Весь файл: позиция, окно и что уже скачано">' +
+        '<i class="t-win" style="left:' + posPct + '%;width:' + winPct + '%"></i>' +
+        '<i class="t-ok" style="left:' + posPct + '%;width:' + aheadPct + '%"></i>' +
+        '<i class="t-pos" style="left:' + posPct + '%"></i></div>' +
+      '<div class="rd-nums">' +
+        '<div><span class="muted">Позиция</span><b>' + esc(bytes(r.Pos)) + '</b><span class="muted">из ' + esc(bytes(r.FileLength)) + ', ' + num(posPct, 1) + ' %</span></div>' +
+        '<div><span class="muted">Готово вперёд</span><b>' + esc(bytes(r.Ahead)) + '</b><span class="muted">из ' + esc(bytes(r.Window)) + ', ' + ready.toFixed(0) + '\u00a0%</span></div>' +
+      '</div>' +
+      '<div class="rd-foot muted">Куски ' + r.Start + '–' + r.End + ', готово ' + r.WindowReady + ' из ' + r.WindowPieces + '</div>' +
+      '</div>';
+  }
+
+  var peersAll = false;
+  document.addEventListener('click', function (ev) {
+    var v = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-peers-all');
+    if (v === null || v === undefined) return;
+    peersAll = v === '1';
+    setHtml('c-peers', peersList(lastPeers));
+  });
+  function peerFlags(p) {
+    var flags = [];
+    if (p.Seeder) flags.push('сид');
+    if (p.Incoming) flags.push('входящий');
+    if (p.Choking) flags.push('choke');
+    return flags;
+  }
+  function peersSummary(peers) {
+    var down = 0, seeds = 0;
+    for (var i = 0; i < peers.length; i++) { down += +peers[i].Down || 0; if (peers[i].Seeder) seeds++; }
+    return peers.length ? peers.length + ', сидов ' + seeds + ', ' + speed(down) : '';
+  }
+  function peersList(peers) {
+    if (!peers) return '<div class="muted">Загрузка…</div>';
+    if (!peers.length) return '<div class="muted">Подключённых пиров нет</div>';
+    peers = peers.slice().sort(function (a, b) { return (+b.Down || 0) - (+a.Down || 0); });
+    var few = isPhone() ? 6 : 15, n = peersAll ? peers.length : Math.min(peers.length, few);
+    var html = '<table class="rt"><thead><tr><th>Адрес</th><th>Программа</th><th class="num">Загрузка</th><th class="num hide-md">Отдача</th><th class="num hide-md">Получено</th><th class="num">Есть</th><th class="num hide-md">Запросов</th><th>Признаки</th></tr></thead><tbody>';
+    for (var i = 0; i < n; i++) {
+      var p = peers[i];
+      html += '<tr><td class="full mono brk">' + esc(p.Address) + '</td><td class="two brk">' + esc(p.Client || 'неизвестна') + '</td>' +
+        '<td class="num end">' + speed(p.Down) + '</td><td class="num hide-md hide-sm">' + speed(p.Up) + '</td><td class="num hide-md hide-sm">' + bytes(p.Received) + '</td>' +
+        '<td class="num hide-sm">' + (+p.Have || 0).toFixed(0) + '\u00a0%</td><td class="num hide-md hide-sm">' + (p.Requests != null ? p.Requests : '') + '</td><td class="full muted">' + esc(peerFlags(p).join(', ')) + '</td></tr>';
+    }
+    return html + '</tbody></table>' + (peers.length > few ? '<button class="btn small" style="margin-top:14px" type="button" data-peers-all="' + (peersAll ? '0' : '1') + '">' + (peersAll ? 'Свернуть' : 'Показать всех: ' + peers.length) + '</button>' : '');
+  }
+
+  // Состояние куска: 0 — нет, 1 — качается (доля в frac), 2 — готов
+  function pieceState(c, id) {
+    var p = c.Pieces[id];
+    if (!p) return { s: 0, frac: 0 };
+    if (p.Completed) return { s: 2, frac: 1 };
+    return { s: 1, frac: p.Length ? p.Size / p.Length : 0 };
+  }
+  function inWindow(c, id) {
+    var rs = c.Readers || [];
+    for (var i = 0; i < rs.length; i++) if (id >= rs[i].Start && id <= rs[i].End) return true;
+    return false;
+  }
+  function isReaderPiece(c, id) {
+    var rs = c.Readers || [];
+    for (var i = 0; i < rs.length; i++) if (rs[i].Reader === id) return true;
+    return false;
+  }
+  // Читатель для полосы и «Файла» на карте: последний открытый из смотрящих
+  function primaryReader(c) {
+    var rs = (c.Readers || []).slice().sort(function (a, b) { return kindOrder(a) - kindOrder(b) || (b.Seq || 0) - (a.Seq || 0); });
+    for (var i = 0; i < rs.length; i++) if (rs[i].Primary) return rs[i];
+    return rs[0] || null;
+  }
+  // Цвета карты — из CSS-переменных темы (светлая/тёмная), перечитываются при каждой отрисовке
+  var COLORS = { panel: '#151719', empty: '#232835', part: '#e0a93a', ok: '#3ccf74', win: '#1d3557', win2: '#2f5c96', line: '#323848', reader: '#ff5d5d', text: '#e8eaf0' };
+  function themeColors() {
+    if (!window.getComputedStyle) return;
+    var cs = getComputedStyle(document.documentElement), map = { panel: '--panel', empty: '--empty', part: '--part', ok: '--ok', win: '--win', win2: '--win2', line: '--line', reader: '--text', text: '--text' };
+    for (var k in map) { var v = cs.getPropertyValue(map[k]).trim(); if (v) COLORS[k] = v; }
+  }
+
+  function setupCanvas(cv, h) {
+    var w = cv.clientWidth || cv.parentNode.clientWidth;
+    var dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    cv.style.height = h + 'px';
+    var ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx: ctx, w: w };
+  }
+
+  function drawCell(ctx, c, id, x, y, cw, ch, gap) {
+    var st = pieceState(c, id);
+    ctx.fillStyle = inWindow(c, id) && st.s !== 2 ? COLORS.win : COLORS.empty;
+    ctx.fillRect(x, y, cw - gap, ch - gap);
+    if (st.s === 2) { ctx.fillStyle = COLORS.ok; ctx.fillRect(x, y, cw - gap, ch - gap); }
+    else if (st.s === 1) {
+      ctx.fillStyle = COLORS.part;
+      var fh = Math.max(1, (ch - gap) * st.frac);
+      ctx.fillRect(x, y + (ch - gap) - fh, cw - gap, fh);
+    }
+    if (isReaderPiece(c, id)) {
+      ctx.strokeStyle = COLORS.reader; ctx.lineWidth = Math.max(1, Math.min(3, cw / 4));
+      ctx.strokeRect(x + ctx.lineWidth / 2, y + ctx.lineWidth / 2, cw - gap - ctx.lineWidth, ch - gap - ctx.lineWidth);
+      if (cw < 6) { ctx.fillStyle = COLORS.reader; ctx.fillRect(x, y, cw - gap, ch - gap); }
+    }
+  }
+
+  // Змейка, как в TorrCrab: куски клетками вокруг позиции главного читателя —
+  // строка прочитанного позади, дальше окно вперёд, сколько влезет строк.
+  // Клетка заливается снизу вверх по доле скачанного (готов — зелёный,
+  // качается — оранжевый), подложка окна — синяя, рамка — позиция читателя
+  // (у «паузы» — пунктиром). Цвета наши, из CSS-переменных
+  function readerAt(c, id) {
+    var rs = c.Readers || [], found = null;
+    for (var i = 0; i < rs.length; i++) if (rs[i].Reader === id && (!found || readerKind(rs[i]) === 'watch')) found = rs[i];
+    return found;
+  }
+  function snakeCell(ctx, c, id, x, y, s) {
+    var st = pieceState(c, id), win = inWindow(c, id), rd = readerAt(c, id);
+    ctx.fillStyle = win && st.s !== 2 ? COLORS.win : COLORS.empty;
+    ctx.fillRect(x, y, s, s);
+    if (st.s === 2) { ctx.fillStyle = COLORS.ok; ctx.fillRect(x, y, s, s); }
+    else if (st.s === 1 && st.frac > 0) {
+      var fh = Math.max(2, Math.round(s * st.frac));
+      ctx.fillStyle = COLORS.part;
+      ctx.fillRect(x, y + s - fh, s, fh);
+    }
+    if (rd) {
+      var lw = Math.max(2, Math.min(4, s * 0.16));
+      if (readerKind(rd) === 'ghost') {
+        ctx.globalAlpha = 0.6;
+        if (ctx.setLineDash) ctx.setLineDash([lw * 1.5, lw]);
+        ctx.lineWidth = lw * 0.8; ctx.strokeStyle = COLORS.text;
+        ctx.strokeRect(x + lw / 2, y + lw / 2, s - lw, s - lw);
+        if (ctx.setLineDash) ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.lineWidth = lw * 1.7; ctx.strokeStyle = COLORS.panel;
+        ctx.strokeRect(x + lw * 0.85, y + lw * 0.85, s - lw * 1.7, s - lw * 1.7);
+        ctx.lineWidth = lw; ctx.strokeStyle = COLORS.reader;
+        ctx.strokeRect(x + lw / 2, y + lw / 2, s - lw, s - lw);
+      }
+      return;
+    }
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = st.s === 2 ? COLORS.ok : st.s === 1 ? COLORS.part : win ? COLORS.win2 : COLORS.line;
+    ctx.strokeRect(x + 0.5, y + 0.5, s - 1, s - 1);
+  }
+  // Рисует змейку на cv: клетка size, зазор gap, не больше maxRows строк.
+  // Возвращает геометрию для подсказок: from, to, cols, step, x0
+  function drawSnake(cv, c, size, gap, maxRows) {
+    themeColors();
+    var w = cv.clientWidth || cv.parentNode.clientWidth, step = size + gap;
+    var cols = Math.max(4, Math.floor((w + gap) / step)), total = c.PiecesCount || 0;
+    var rows = Math.max(1, Math.min(maxRows, Math.ceil(total / cols))), budget = cols * rows;
+    var r = primaryReader(c), from = 0;
+    if (r) from = Math.max(0, r.Reader - Math.min(c.BehindPieces || 0, cols));
+    else for (var k in c.Pieces) { from = +k; break; }
+    // У конца торрента сетку добираем кусками позади — без пустого хвоста
+    var to = Math.min(total - 1, from + budget - 1);
+    from = Math.max(0, Math.min(from, to - budget + 1));
+    var n = to - from + 1;
+    rows = Math.max(1, Math.ceil(n / cols));
+    var g = setupCanvas(cv, rows * step - gap), x0 = Math.floor((g.w - (cols * step - gap)) / 2);
+    for (var i = 0; i < n; i++) snakeCell(g.ctx, c, from + i, x0 + (i % cols) * step, Math.floor(i / cols) * step, size);
+    return { from: from, to: to, cols: cols, step: step, x0: x0, size: size };
+  }
+
+  // Вкладка «Кэш»: змейка вокруг позиции главного читателя
+  var stripRange = null, mapGeom = null;
+  function drawStrip(c) {
+    var cv = $('strip'), r = primaryReader(c);
+    if (!cv) return;
+    if (!r || !c.PiecesCount) { cv.style.display = 'none'; $('strip-title').textContent = 'Сейчас никто не читает'; stripRange = null; return; }
+    cv.style.display = '';
+    stripRange = isPhone() ? drawSnake(cv, c, 14, 3, 8) : drawSnake(cv, c, 18, 4, 10);
+    var ready = 0, ahead = 0;
+    for (var id = r.Reader; id <= Math.min(stripRange.to, r.End); id++) { ahead++; if (pieceState(c, id).s === 2) ready++; }
+    $('strip-title').textContent = 'Куски ' + stripRange.from + '–' + stripRange.to + ', впереди готово ' + ready + ' из ' + ahead;
+  }
+
+  function mapRange(c) {
+    var r = primaryReader(c), pl = c.PiecesLength;
+    if (mapScope === 'file' && r && pl) {
+      return { from: Math.floor(r.FileOffset / pl), to: Math.floor((r.FileOffset + Math.max(1, r.FileLength) - 1) / pl), label: 'Файл «' + baseName(r.Path) + '»' };
+    }
+    return { from: 0, to: Math.max(0, c.PiecesCount - 1), label: 'Весь торрент' };
+  }
+
+  // Карта: ячейка не мельче 8 px (на телефоне 10). Кусков больше, чем ячеек, —
+  // одна ячейка на k кусков подряд: яркость зелёного — доля готовых, оранжевая
+  // полоска снизу — качаются, синий фон — окно читателя, рамка — позиция
+  function drawMap(c) {
+    themeColors();
+    var cv = $('map');
+    if (!cv || !c.PiecesCount || isPhone()) { if (cv) cv.style.display = 'none'; mapGeom = null; return; }
+    cv.style.display = '';
+    var rg = mapRange(c), n = rg.to - rg.from + 1;
+    var w = cv.clientWidth || cv.parentNode.clientWidth, phone = window.innerWidth <= 700;
+    var minCell = phone ? 10 : 8, maxRows = phone ? 22 : 26;
+    var size = Math.max(minCell, Math.min(18, Math.floor(Math.sqrt(w * 320 / n))));
+    var cols = Math.max(1, Math.floor(w / size));
+    var k = Math.max(1, Math.ceil(n / (cols * maxRows)));
+    var cells = Math.ceil(n / k), rows = Math.ceil(cells / cols);
+    var g = setupCanvas(cv, rows * size), gap = size >= 6 ? 1 : 0;
+    for (var i = 0; i < cells; i++) {
+      var x = (i % cols) * size, y = Math.floor(i / cols) * size;
+      if (k === 1) { drawCell(g.ctx, c, rg.from + i, x, y, size, size, gap); continue; }
+      var b = bucketOf(c, rg.from + i * k, Math.min(rg.to, rg.from + (i + 1) * k - 1));
+      drawBucket(g.ctx, b, x, y, size - gap);
+    }
+    mapGeom = { from: rg.from, to: rg.to, n: cells, cols: cols, size: size, k: k };
+    $('map-title').textContent = rg.label + ', ' + n + ' ' + plural(n, 'кусок', 'куска', 'кусков') + (k > 1 ? ', в клетке ' + k + ' (' + bytes(k * c.PiecesLength) + ')' : '');
+  }
+  function bucketOf(c, a, z) {
+    var b = { a: a, z: z, n: z - a + 1, ok: 0, part: 0, win: false, reader: false };
+    for (var id = a; id <= z; id++) {
+      var st = pieceState(c, id);
+      if (st.s === 2) b.ok++; else if (st.s === 1) b.part++;
+      if (!b.win && inWindow(c, id)) b.win = true;
+      if (!b.reader && isReaderPiece(c, id)) b.reader = true;
+    }
+    return b;
+  }
+  function drawBucket(ctx, b, x, y, sz) {
+    ctx.fillStyle = b.win && b.ok < b.n ? COLORS.win : COLORS.empty;
+    ctx.fillRect(x, y, sz, sz);
+    if (b.ok) {
+      ctx.globalAlpha = 0.3 + 0.7 * b.ok / b.n;
+      ctx.fillStyle = COLORS.ok; ctx.fillRect(x, y, sz, sz);
+      ctx.globalAlpha = 1;
+    }
+    if (b.part) { ctx.fillStyle = COLORS.part; ctx.fillRect(x, y + sz - Math.max(2, sz / 4), sz, Math.max(2, sz / 4)); }
+    if (b.reader) { ctx.strokeStyle = COLORS.reader; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, sz - 2, sz - 2); }
+  }
+
+  function pieceTip(id) {
+    var c = cacheData;
+    if (typeof id === 'object') {
+      var b = bucketOf(c, id.a, id.z);
+      return 'Куски ' + b.a + '–' + b.z + ' · готово ' + b.ok + ' из ' + b.n + (b.part ? ' · качается ' + b.part : '') +
+        (b.reader ? ' · позиция читателя' : b.win ? ' · в окне' : '');
+    }
+    var st = pieceState(c, id), p = c.Pieces[id];
+    var s = 'Кусок ' + id + ' · ' + (st.s === 2 ? 'готов' : st.s === 1 ? 'качается ' + Math.round(st.frac * 100) + '%' : 'нет в памяти');
+    if (p && p.Priority) s += ' · приоритет ' + p.Priority;
+    if (isReaderPiece(c, id)) s += ' · позиция читателя';
+    else if (inWindow(c, id)) s += ' · в окне';
+    return s;
+  }
+  // Кусок под точкой canvas (карта или полоса) или null
+  function pieceAt(el, clientX, clientY) {
+    var rect = el.getBoundingClientRect(), x = clientX - rect.left, y = clientY - rect.top;
+    if (el.id === 'map' && mapGeom) {
+      var col = Math.floor(x / mapGeom.size), row = Math.floor(y / mapGeom.size), i = row * mapGeom.cols + col;
+      if (col < 0 || col >= mapGeom.cols || i < 0 || i >= mapGeom.n) return null;
+      if (mapGeom.k > 1) return { a: mapGeom.from + i * mapGeom.k, z: Math.min(mapGeom.to, mapGeom.from + (i + 1) * mapGeom.k - 1) };
+      return mapGeom.from + i;
+    }
+    if (el.id === 'strip' && stripRange) {
+      var sc = Math.floor((x - stripRange.x0) / stripRange.step), sr = Math.floor(y / stripRange.step), si = stripRange.from + sr * stripRange.cols + sc;
+      return sc >= 0 && sc < stripRange.cols && sr >= 0 && si <= stripRange.to ? si : null;
+    }
+    return null;
+  }
+  function showTip(ev, text) { var t = $('tip'); t.textContent = text; t.style.display = 'block'; t.style.left = (ev.clientX + 12) + 'px'; t.style.top = (ev.clientY + 12) + 'px'; }
+  document.addEventListener('mousemove', function (ev) {
+    var el = ev.target, tip = $('tip');
+    if (!cacheData || !el || (el.id !== 'map' && el.id !== 'strip')) { tip.style.display = 'none'; return; }
+    var id = pieceAt(el, ev.clientX, ev.clientY);
+    if (id === null) { tip.style.display = 'none'; return; }
+    showTip(ev, pieceTip(id));
+  });
+  // Касание на телефоне: всплывашки нет — подпись под картой
+  document.addEventListener('click', function (ev) {
+    var el = ev.target;
+    if (!cacheData || !el || (el.id !== 'map' && el.id !== 'strip')) return;
+    var id = pieceAt(el, ev.clientX, ev.clientY);
+    if (id !== null && $('map-info')) $('map-info').textContent = pieceTip(id);
+  });
+  window.addEventListener('resize', function () {
+    if (cacheData && tab === 'cache') { drawStrip(cacheData); drawMap(cacheData); }
+    if (dtCache) drawDtSnake();
+  });
+
+  // ==================== журнал ====================
+  var logSeq = 0, logLines = [], logPaused = false, logBusy = false;
+  var MAX_LOG = 5000, LOG_KEEP = 300;
+
+  function logClass(s) {
+    if (/найдено пиров/.test(s)) return 'l-peer';   // сводка раз в 15–30 с, «Failed» там — счётчики
+    if (/ошибк|error|exception|не удалось|прерван|timeout|fail/i.test(s)) return 'l-err';
+    if (/медленн|ждал|нет пиров|без метаданных|не подключились/i.test(s)) return 'l-warn';
+    if (/пиров|DHT|трекер/i.test(s)) return 'l-peer';
+    return '';
+  }
+  function logMatcher() {
+    var q = $('log-filter').value;
+    if (!q) return null;
+    var m = q.match(/^\/(.+)\/([a-z]*)$/);
+    if (m) { try { return new RegExp(m[1], m[2].indexOf('i') >= 0 ? m[2] : m[2] + 'i'); } catch (e) { } }
+    return new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+  }
+  function lineHtml(s, re) {
+    var cls = logClass(s), body = esc(s);
+    if (re) {
+      re.lastIndex = 0;
+      var m = s.match(re);
+      if (m && m[0]) body = esc(s.substring(0, m.index)) + '<mark>' + esc(m[0]) + '</mark>' + esc(s.substring(m.index + m[0].length));
+    }
+    return '<div' + (cls ? ' class="' + cls + '"' : '') + '>' + body + '</div>';
+  }
+  function visible(s, re) {
+    return !re || re.test(s);
+  }
+  function renderLog() {
+    var re = logMatcher(), html = '';
+    for (var i = 0; i < logLines.length; i++) if (visible(logLines[i], re)) html += lineHtml(logLines[i], re);
+    var box = $('log');
+    box.innerHTML = html || '<div class="muted">' + (logLines.length ? 'По фильтру ничего не нашлось' : 'Пусто') + '</div>';
+    if ($('log-follow').checked) box.scrollTop = box.scrollHeight;
+  }
+  function appendLog(lines) {
+    var re = logMatcher(), box = $('log'), html = '';
+    var atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    for (var i = 0; i < lines.length; i++) if (visible(lines[i], re)) html += lineHtml(lines[i], re);
+    if (html) {
+      if (box.firstChild && box.firstChild.className === 'muted') box.innerHTML = '';
+      box.insertAdjacentHTML('beforeend', html);
+      while (box.childNodes.length > MAX_LOG) box.removeChild(box.firstChild);
+    }
+    if ($('log-follow').checked && atBottom) box.scrollTop = box.scrollHeight;
+  }
+  function loadLog() {
+    if (logPaused || logBusy) return;
+    logBusy = true;
+    request('GET', '/log?after=' + logSeq, null, function (err, d) {
+      logBusy = false;
+      if (err || !d || typeof d !== 'object') { $('log-status').innerHTML = '<span class="err-text">' + esc(err || 'нет ответа') + '</span>'; return; }
+      var restarted = d.seq < logSeq;
+      logSeq = d.seq;
+      if (restarted) { logLines = []; }
+      logLines = logLines.concat(d.lines);
+      if (logLines.length > MAX_LOG) logLines = logLines.slice(logLines.length - MAX_LOG);
+      if (restarted) renderLog(); else appendLog(d.lines);
+      $('log-status').textContent = 'Строк: ' + logLines.length + '. Сервер хранит последние ' + LOG_KEEP + '.';
+    });
+  }
+  $('log-filter').oninput = renderLog;
+  $('log-pause').onclick = function () { logPaused = !logPaused; this.textContent = logPaused ? 'Продолжить' : 'Пауза'; if (logPaused) $('log-status').textContent = 'Пауза: новые строки не показываются'; else loadLog(); };
+  $('log-clear').onclick = function () { logLines = []; renderLog(); };
+  $('log-save').onclick = function () {
+    var blob = new Blob([logLines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'monoserver-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.log';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 1000);
+  };
+
+  // Телефон: кнопки журнала — в меню
+  $('log-menu').onclick = function () {
+    openMenu(this, 'Журнал', [
+      { label: logPaused ? 'Продолжить' : 'Пауза', icon: logPaused ? 'play' : 'stop', fn: function () { $('log-pause').click(); } },
+      { label: 'Скачать', icon: 'log', fn: function () { $('log-save').click(); } },
+      { label: 'Отчёт', icon: 'server', fn: function () { $('log-report').click(); } },
+      { label: 'Очистить экран', icon: 'x', fn: function () { $('log-clear').click(); } }]);
+  };
+
+
+  // ==================== настройки ====================
+  // [ключ, вид, подпись, пояснение, параметры]; пределы — те же, что держит сервер
+  var SET_GROUPS = [
+    { title: 'Кэш и просмотр', fields: [
+      ['CacheSize', 'cache', 'Кэш на торрент', 'В памяти телевизора. Пока вы не измените размер, сервер выбирает его сам: 64 МБ, если свободно от 200 МБ, иначе 32 МБ', { min: 16, max: 96, unit: 'МБ' }],
+      ['PreloadCache', 'range', 'Предзагрузка', 'Сколько скачать, прежде чем видео начнётся', { min: 0, max: 100 }]] },
+    { title: 'Скорость', fields: [
+      ['ConnectionsLimit', 'range', 'Пиров на торрент', 'Больше пиров — выше скорость, но и нагрузка на телевизор', { min: 5, max: 80, plain: true }]] }
+  ];
+  var CACHE_PRESETS = [32, 48, 64, 96];
+  var settings = null, setBase = '';
+
+  function setRow(f, v) {
+    var k = f[0], kind = f[1], o = f[4] || {}, id = 'set-' + k, hint = '<small id="' + id + '-h">' + esc(f[3] || '') + '</small>', ctl;
+    var attrs = ' id="' + id + '" data-k="' + k + '" data-kind="' + kind + '" aria-describedby="' + id + '-h"';
+    if (kind === 'bool' || kind === 'flag')
+      return '<label class="srow bool"><span class="lb">' + esc(f[2]) + hint + '</span><input type="checkbox" class="sw"' + attrs + ((kind === 'flag' ? v === 1 : v) ? ' checked' : '') + '></label>';
+    if (kind === 'range')
+      ctl = '<div class="rng"><input type="range" step="1" min="' + o.min + '" max="' + o.max + '" value="' + v + '"' + attrs + '><output for="' + id + '"></output></div>';
+    else if (kind === 'text')
+      ctl = '<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + esc(o.ph || '') + '" value="' + esc(v == null ? '' : v) + '"' + attrs + '>';
+    else {
+      ctl = '<span class="unit"><input type="number" inputmode="numeric" step="1"' + (o.min != null ? ' min="' + o.min + '" max="' + o.max + '"' : '') + ' value="' + (kind === 'cache' ? Math.round(v / 1048576) : v) + '"' + attrs + '>' +
+        (o.unit ? '<i>' + o.unit + '</i>' : '') + '</span>';
+      if (kind === 'cache') {
+        ctl += '<div class="presets">';
+        for (var i = 0; i < CACHE_PRESETS.length; i++) ctl += '<button type="button" data-cache="' + CACHE_PRESETS[i] + '" aria-label="' + CACHE_PRESETS[i] + ' МБ">' + CACHE_PRESETS[i] + '</button>';
+        ctl += '</div>';
+      }
+    }
+    return '<div class="srow"><div><label for="' + id + '">' + esc(f[2]) + '</label>' + hint + '</div><div class="ctl">' + ctl + '</div></div>';
+  }
+  function loadSettings(force) {
+    // Несохранённые правки переживают уход на другую вкладку
+    if (!force && settings && setDirty()) return;
+    post('/settings', { action: 'get' }, function (err, s) {
+      if (err || !s) { $('set-grid').innerHTML = '<div class="card">' + errHtml('Настройки не загрузились: ' + (err || 'нет ответа')) + '</div>'; return; }
+      if (!force && settings && setDirty()) return;
+      settings = s;
+      renderSettings();
+    });
+  }
+  function renderSettings() {
+    var html = '';
+    for (var g = 0; g < SET_GROUPS.length; g++) {
+      var gr = SET_GROUPS[g], rows = '';
+      for (var i = 0; i < gr.fields.length; i++) {
+        var f = gr.fields[i];
+        if (settings[f[0]] === undefined) continue;
+        rows += setRow(f, settings[f[0]]);
+      }
+      if (rows) html += '<div class="card set-group"><h2>' + gr.title + '</h2>' + rows + '</div>';
+    }
+    $('set-grid').innerHTML = html;
+    setBase = JSON.stringify(readSettings());
+    setChanged();
+  }
+  function readSettings() {
+    var inputs = $('set-grid').querySelectorAll('[data-k]'), out = {};
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i], k = el.getAttribute('data-k'), kind = el.getAttribute('data-kind');
+      if (kind === 'bool') out[k] = el.checked;
+      // Режимы 2 и 3 из TorrServer не трогаем, пока переключатель не сдвинули
+      else if (kind === 'flag') out[k] = el.checked ? 1 : settings[k] === 1 ? 0 : settings[k];
+      else if (kind === 'text') out[k] = el.value.trim();
+      else out[k] = kind === 'cache' ? Math.round(+el.value * 1048576) : +el.value;
+    }
+    return out;
+  }
+  function setDirty() { return !!setBase && JSON.stringify(readSettings()) !== setBase; }
+  function setInput(key) { return $('set-' + key); }
+  // Ползунок двигается — меняются только текст, заливка и схема; размеры строк постоянны
+  function setChanged() {
+    var ranges = $('set-grid').querySelectorAll('input[type=range]'), cacheEl = setInput('CacheSize');
+    var mbs = cacheEl ? Math.max(0, +cacheEl.value || 0) : settings.CacheSize / 1048576;
+    for (var i = 0; i < ranges.length; i++) {
+      var r = ranges[i], k = r.getAttribute('data-k');
+      r.style.setProperty('--p', (r.value - r.min) / (r.max - r.min));
+      var text = k === 'ConnectionsLimit' ? r.value : num(mbs * r.value / 100) + '\u00a0МБ<small>' + r.value + '\u00a0%</small>';
+      r.parentNode.querySelector('output').innerHTML = text;
+      r.setAttribute('aria-valuetext', k === 'ConnectionsLimit' ? r.value : r.value + ' %, ' + num(mbs * r.value / 100) + ' МБ');
+    }
+    var pr = $('set-grid').querySelectorAll('[data-cache]');
+    for (var j = 0; j < pr.length; j++) pr[j].className = +pr[j].getAttribute('data-cache') === mbs ? 'on' : '';
+    $('set-bar').className = 'savebar' + (setDirty() ? ' on' : '');
+  }
+  function fieldOf(key) {
+    for (var g = 0; g < SET_GROUPS.length; g++) for (var i = 0; i < SET_GROUPS[g].fields.length; i++) if (SET_GROUPS[g].fields[i][0] === key) return SET_GROUPS[g].fields[i];
+    return null;
+  }
+  // Ошибка — под самим полем; возвращает, годится ли значение
+  function setCheck(el) {
+    if (el.type !== 'number') return true;
+    var f = fieldOf(el.getAttribute('data-k')), h = $(el.id + '-h'), v = +el.value, o = f && f[4];
+    var bad = el.value === '' || v !== Math.round(v) || o && o.min != null && (v < o.min || v > o.max);
+    el.classList[bad ? 'add' : 'remove']('invalid');
+    if (h) { h.className = bad ? 'err' : ''; h.textContent = bad ? (o && o.min != null ? 'Целое число от ' + o.min + ' до ' + o.max : 'Нужно целое число') : f ? f[3] : ''; }
+    return !bad;
+  }
+  $('set-grid').addEventListener('input', function (ev) { if (ev.target.classList.contains('invalid')) setCheck(ev.target); setChanged(); });
+  $('set-grid').addEventListener('change', function (ev) { if (ev.target.getAttribute('data-k')) { setCheck(ev.target); setChanged(); } });
+  $('set-grid').addEventListener('click', function (ev) {
+    var b = ev.target.getAttribute && ev.target.getAttribute('data-cache');
+    if (b) { setInput('CacheSize').value = b; setCheck(setInput('CacheSize')); setChanged(); }
+  });
+  $('set-undo').onclick = renderSettings;
+  $('set-form').onsubmit = function (ev) {
+    ev.preventDefault();
+    var inputs = $('set-grid').querySelectorAll('input[type=number]'), first = null, sets = {}, k;
+    for (var i = 0; i < inputs.length; i++) if (!setCheck(inputs[i]) && !first) first = inputs[i];
+    if (first) { first.focus(); return; }
+    for (k in settings) sets[k] = settings[k];
+    var now = readSettings();
+    for (k in now) sets[k] = now[k];
+    $('set-save').disabled = true;
+    post('/settings', { action: 'set', sets: sets }, function (err) {
+      $('set-save').disabled = false;
+      if (err) { toast('Не сохранилось: ' + err, true); return; }
+      toast('Настройки сохранены');
+      loadSettings(true); loadVersion();
+    });
+  };
+  $('set-def').onclick = function () {
+    ask({ title: 'Вернуть настройки по умолчанию?', text: 'Размер кэша сервер снова будет выбирать сам. Торренты это не затронет.', ok: 'Вернуть', danger: true }, function () {
+      post('/settings', { action: 'def' }, done('Настройки по умолчанию возвращены', function () { loadSettings(true); loadVersion(); }));
+    });
+  };
+  window.addEventListener('beforeunload', function (ev) {
+    if (settings && setDirty()) { ev.preventDefault(); ev.returnValue = ''; }
+  });
+
+  // ==================== цикл ====================
+  var lastSlow = 0;
+  function tick(now) {
+    var t = Date.now(), slow = now || t - lastSlow > 5000;
+    if (slow) { lastSlow = t; loadVersion(); if (tab !== 'cache' || now) loadTorrents(); }
+    if (tab === 'torrents') { if (!slow) loadTorrents(); loadStreams(); if (dtHash) loadDtCache(); }
+    if (tab === 'cache' && (now || $('cache-auto').checked)) loadCache();
+    if (tab === 'log') loadLog();
+    if (tab === 'settings' && now) loadSettings();
+  }
+
+  // #вкладка, #cache/<хэш> — ссылку можно сохранить или прислать
+  function fromHash() {
+    var h = (location.hash || '').replace(/^#/, '').split('/');
+    if (h[0] === 'cache' && h[1] && h[1] !== cacheHash) { cacheHash = h[1]; cacheReset(); }
+    showTab(TABS[h[0]] ? h[0] : 'torrents', h[0] === 'cache' ? cacheHash : null);
+  }
+  window.addEventListener('hashchange', fromHash);
+  (function () {
+    var sk = '';
+    for (var i = 0; i < 12; i++) sk += '<article class="tcard sk" aria-hidden="true"><div class="tposter"></div><div class="tline"></div></article>';
+    $('tlist').innerHTML = sk;
+  })();
+  fromHash();
+  // Раз в две секунды, а не в секунду: процессор телевизора нужен видео
+  setInterval(function () { if (!document.hidden) tick(false); }, 2000);
+})();
+</script>
+</body>
+</html>

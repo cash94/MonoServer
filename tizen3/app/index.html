@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>MonoServer</title>
+<style>
+html, body { margin: 0; height: 100%; background: #0b0b0f; color: #fff; font-family: sans-serif; overflow: hidden; }
+#page { position: absolute; top: 50%; left: 50%; width: 1400px; margin-left: -700px; -webkit-transform: translateY(-50%); transform: translateY(-50%); text-align: center; }
+h1 { font-size: 52px; margin: 0 0 24px; }
+#state { font-size: 30px; color: #c8c8d2; }
+#addr { font-size: 44px; margin: 28px 0; }
+#detail { font-size: 24px; color: #9a9aa6; white-space: pre-line; word-wrap: break-word; }
+</style>
+</head>
+<body>
+<div id="page">
+    <h1>MonoServer</h1>
+    <div id="state">Запускаю службу…</div>
+    <div id="addr"></div>
+    <div id="detail"></div>
+</div>
+<script>
+(function () {
+    var SERVICE = 'MonoSrvTz3.service';
+    var state = document.getElementById('state'), addr = document.getElementById('addr'), detail = document.getElementById('detail');
+    var launchError = '', lastLaunch = 0;
+
+    function launch() {
+        lastLaunch = Date.now();
+        try {
+            tizen.application.launch(SERVICE, function () { launchError = ''; }, function (e) { launchError = e.name + ': ' + e.message; });
+        } catch (e) { launchError = e.name + ': ' + e.message; }
+    }
+
+    function tick() {
+        var x = new XMLHttpRequest();
+        x.open('GET', 'http://127.0.0.1:8099/version');
+        x.timeout = 4000;
+        x.onload = function () {
+            var v = null;
+            try { v = JSON.parse(x.responseText); } catch (e) {}
+            if (!v) {
+                state.textContent = 'Служба запустилась с ошибкой';
+                detail.textContent = x.responseText;
+            } else {
+                state.textContent = 'Сервер работает. Адрес для TorrStream и Lampa:';
+                addr.textContent = 'http://' + (v.lan_ips[0] || '127.0.0.1') + ':' + v.port;
+                detail.textContent = 'Версия ' + v.service + ', ' + v.runtime + '\nПамять службы ' + v.rss_mb + ' МБ, свободно ' + v.free_mb +
+                    ' МБ\nТорренты и отчёт — по этому же адресу в браузере телефона.\n«Назад» закрывает приложение, сервер продолжит работать.' +
+                    (v.problem ? '\n' + v.problem : '');
+            }
+            setTimeout(tick, 3000);
+        };
+        x.onerror = x.ontimeout = function () {
+            state.textContent = 'Служба не отвечает';
+            addr.textContent = '';
+            detail.textContent = launchError ? 'Ошибка запуска: ' + launchError : 'Жду ответа…';
+            if (Date.now() - lastLaunch > 10000) launch();
+            setTimeout(tick, 3000);
+        };
+        x.send();
+    }
+
+    document.addEventListener('keydown', function (e) {
+        if (e.keyCode !== 10009) return;
+        try { tizen.application.getCurrentApplication().exit(); } catch (err) {}
+    });
+
+    launch();
+    setTimeout(tick, 1000);
+})();
+</script>
+</body>
+</html>

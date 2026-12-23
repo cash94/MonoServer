@@ -41,6 +41,7 @@ C#-служба лежит в `service/`, но больше не собирае�
 |---|---|---|---|
 | Samsung, Tizen 6.0 и новее (ТВ 2021+) | Tizen 6.0 | `MonoServer-Tizen6.wgt` | [Samsung](docs/install/samsung-tizen.md) |
 | Samsung, Tizen 4.0–5.5 (ТВ 2018–2020) | Tizen 4.0 | `MonoServer-Tizen.wgt` | [Samsung](docs/install/samsung-tizen.md) |
+| Samsung, Tizen 2.4–3.0 (ТВ 2016–2017), пробная | Tizen 2.4 | `MonoServer-Tizen2.4-3.wgt` | [Samsung](docs/install/samsung-tizen.md#tizen-24-30) |
 | LG webOS (ТВ 2018+) | webOS 4.0 | `MonoServer-webOS.ipk` | [LG](docs/install/lg-webos.md) |
 | Hisense VIDAA | VIDAA 9.5 | магазин VidaApp (`MonoServer-VIDAA.ipk`) | [Hisense](docs/install/hisense-vidaa.md) |
 | Android: телефоны, приставки, ТВ | Android 7.0, ARM | `MonoServer-Android-armeabi-v7a.apk` | [Android](docs/install/android.md) |
@@ -51,7 +52,7 @@ C#-служба лежит в `service/`, но больше не собирае�
 | NAS Synology | DSM 7.0, x86-64 / ARMv8 / ARMv7 | `MonoServer-Synology.spk` | [Synology](docs/install/synology.md) |
 | NAS ASUSTOR | ADM 4.0, x86-64 или arm64 | `MonoServer-ASUSTOR-*.apk` | [ASUSTOR](asustor/README.md) |
 
-Не поддерживаются: Samsung Tizen 3.0 и ниже (там нет .NET), Windows 7/8 и Windows на ARM,
+Не поддерживаются: Samsung Tizen 2.3 и ниже, Windows 7/8 и Windows на ARM,
 Android на x86, процессоры MIPS.
 
 ## После установки

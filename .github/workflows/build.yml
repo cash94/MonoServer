@@ -168,9 +168,13 @@ jobs:
           path: dist/*
           retention-days: 7
 
+  # Samsung Tizen 2.4–3: отдельный сервер на JavaScript, от сборок Rust не зависит
+  tizen3:
+    uses: ./.github/workflows/tizen3.yml
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, macos]
+    needs: [build, macos, tizen3]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -187,7 +191,7 @@ jobs:
           PRE=""
           case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
           gh release create "$GITHUB_REF_NAME" \
-            dist/MonoServer-Tizen.wgt dist/MonoServer-Tizen6.wgt \
+            dist/MonoServer-Tizen.wgt dist/MonoServer-Tizen6.wgt dist/MonoServer-Tizen2.4-3.wgt \
             dist/MonoServer-linux-x64.tar.gz dist/MonoServer-linux-arm64.tar.gz dist/MonoServer-linux-arm.tar.gz \
             dist/MonoServer-linux-musl-x64.tar.gz dist/MonoServer-linux-musl-arm64.tar.gz dist/MonoServer-linux-musl-arm.tar.gz \
             dist/MonoServer-windows-x64.zip \

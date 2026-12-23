@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- MonoServer для Tizen 3: веб-служба Node (service/), движок на JavaScript.
+     Служба описана так же, как в пробном пакете MonoProbe, но без метки
+     use.preview: предпросмотра в Smart Hub у приложения нет. -->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets"
+        id="http://torrstream.online/monoserver-tizen3" version="0.1.4" viewmodes="maximized">
+    <access origin="*" subdomains="true"/>
+    <tizen:application id="MonoSrvTz3.MonoServer" package="MonoSrvTz3" required_version="2.3"/>
+    <content src="index.html"/>
+    <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+    <icon src="icon.png"/>
+    <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="true"/>
+    <name>MonoServer</name>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://tizen.org/privilege/network.get"/>
+    <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+    <tizen:privilege name="http://tizen.org/privilege/application.info"/>
+    <tizen:privilege name="http://tizen.org/privilege/filesystem.read"/>
+    <tizen:privilege name="http://tizen.org/privilege/filesystem.write"/>
+    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+    <tizen:profile name="tv-samsung"/>
+    <tizen:setting screen-orientation="landscape" context-menu="enable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+    <tizen:service id="MonoSrvTz3.service" auto-restart="true" on-boot="true">
+        <tizen:content src="service/service.js"/>
+        <tizen:name>MonoServerService</tizen:name>
+        <tizen:description>MonoServer</tizen:description>
+    </tizen:service>
+</widget>

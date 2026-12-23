@@ -21,7 +21,7 @@ MonoServer появился как служба на C# с движком
 |---|---|
 | 1.0.x | C# + MonoTorrent на всех платформах |
 | 2.0.0–2.0.12 | Rust + [rqbit](https://github.com/ikatson/rqbit) везде, кроме Samsung Tizen ниже 6 — там оставался C# |
-| **2.0.13 и новее** | **Rust + rqbit на всех платформах**, включая Tizen 4.0–5.5 |
+| **2.0.13 и новее** | **Rust + rqbit на всех платформах**, включая Tizen 4.0–5.5; кроме Tizen 2.4–3.0 |
 
 На Rust тот же API, тот же веб-интерфейс и те же учётные записи, но памяти меньше, а старт
 и перемотка быстрее. Движок — форк [cash94/rqbit](https://github.com/cash94/rqbit), ветка
@@ -32,6 +32,11 @@ MonoServer появился как служба на C# с движком
 C#-служба лежит в `service/`, но больше не собирается. Последний её пакет —
 `MonoServer-Tizen.wgt` из релиза [v2.0.12](https://github.com/cash94/MonoServer/releases/tag/v2.0.12),
 если понадобится откатиться.
+
+Samsung Tizen 2.4–3.0 — исключение: свой машинный код там запрещён, поэтому с декабря 2026 для них есть
+отдельный сервер на JavaScript ([`tizen3/`](https://github.com/cash94/MonoServer/tree/rust/tizen3), движок на основе
+[torrent-stream](https://github.com/mafintosh/torrent-stream)). API тот же, но нет пользователей, трафика и
+мастер-сервера. Сборка пробная: на Tizen 3.0 запускается, на Tizen 2.4 ещё не проверена.
 
 ## Платформы и минимальные версии
 
@@ -61,7 +66,7 @@ Android на x86, процессоры MIPS.
   «Настройки → TorrServer → Использовать TorrServer, установленный на этом устройстве».
 - Веб-интерфейс — тот же адрес в браузере телефона или ПК. При первом входе он спросит
   **код первого входа**, а затем попросит задать пароль администратора. Где взять код,
-  написано в инструкции для каждой платформы.
+  написано в инструкции для каждой платформы. На Tizen 2.4–3.0 входа нет, страница открыта сразу.
 - По умолчанию потоки и API открыты без пароля. Вход включается в веб-интерфейсе:
   «Пользователи → Доступ». Из домашней сети вход не нужен, если не выключить
   «Домашняя сеть — без входа».
@@ -80,6 +85,7 @@ python rust/tools/build-synology.py                                  # Synology 
 python rust/tools/build-tizen.py --so rust/target/tizen/libmonoserver.so --exe <linux-musl-arm MonoServer>   # Tizen 6+
 RUSTC_BOOTSTRAP=1 python rust/tools/build.py --tizen-so-no-tls       # библиотека для Tizen 4.0–5.5 (нужен rust-src)
 python rust/tools/build-tizen40.py --so rust/target/tizen-notls/libmonoserver.so --no-native-tls --wgt     # Tizen 4.0–5.5
+python tizen3/build.py                                               # Tizen 2.4–3.0 (нужен Node.js с npm)
 python rust/tools/build-webos.py --exe <linux-musl-arm MonoServer>
 python rust/tools/build-vidaa.py --exe <linux-arm MonoServer> --ui <monoserver-ui>
 ```

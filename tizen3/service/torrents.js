@@ -7,10 +7,13 @@ var url = require('url');
 var parseTorrent = require('parse-torrent');
 var Engine = require('./engine');
 var compare = require('./order');
+var swarm = require('./swarm');
+var upnp = require('./upnp');
 var roots = require('./roots.json');     // корневые сертификаты новее Node 4
 
 var MB = 1048576;
-var PEER_PORT = 42069;
+var PEER_PORT = Number(process.env.MONOSERVER_PEER_PORT) || 42069;
+var outerPort = PEER_PORT;     // роутер мог открыть другой
 var TICK_MS = 2000;
 var IDLE_MS = 60000;           // без читателей — закрыть и отдать память
 var GHOST_MS = 10000;          // окно закрытого читателя: плеер сейчас придёт с новым Range
@@ -38,8 +41,9 @@ var RETRACKERS = [
     'udp://208.83.20.20:6969/announce'
 ];
 
-var DEFAULTS = { CacheSize: 32 * MB, PreloadCache: 50, ConnectionsLimit: 35 };
-var LIMITS = { CacheSize: [16 * MB, 96 * MB], PreloadCache: [0, 100], ConnectionsLimit: [5, 80] };
+// переключатели — тоже числа: 1 или 0
+var DEFAULTS = { CacheSize: 32 * MB, PreloadCache: 50, ConnectionsLimit: 35, EnableUTP: 1, EnableUPNP: 1 };
+var LIMITS = { CacheSize: [16 * MB, 96 * MB], PreloadCache: [0, 100], ConnectionsLimit: [5, 80], EnableUTP: [0, 1], EnableUPNP: [0, 1] };
 
 var dir = '';
 var log = function () {};
@@ -171,9 +175,10 @@ function open(e) {
     try { metadata = fs.readFileSync(metaFile(e.hash)); } catch (err) {}
 
     var trackers = e.trackers.slice(0, 20);
-    RETRACKERS.forEach(function (t) { if (trackers.indexOf(t) < 0) trackers.push(t); });
-
-    var engine = e.engine = new Engine(e.hash, { metadata: metadata, trackers: trackers, connections: settings.ConnectionsLimit, port: PEER_PORT });
+    var engine = e.engine = new Engine(e.hash, {
+        metadata: metadata, trackers: trackers, retrackers: RETRACKERS.filter(function (t) { return trackers.indexOf(t) < 0; }),
+        connections: settings.ConnectionsLimit, port: outerPort
+    });
     e.openedAt = e.idleSince = now();
     e.error = '';
     log(e.hash + ': открыт' + (metadata ? ', метаданные из кэша' : ''));
@@ -192,6 +197,7 @@ function open(e) {
             try { fs.writeFileSync(metaFile(e.hash), engine.metadata); } catch (err) { log('метаданные не записаны: ' + err.message); }
             log(e.hash + ': метаданные за ' + Math.round((now() - e.openedAt) / 100) / 10 + ' с');
         }
+        if (engine.private) log(e.hash + ': закрытый торрент — пиры только от его трекеров');
         wake(e, null);
         updateWindows(e);
     });
@@ -523,7 +529,8 @@ function peersInfo(e) {
         for (var i = 0; i < total; i++) if (w.peerPieces[i]) have++;
         return {
             Address: w.peerAddress, Client: clientName(w.remoteId), Down: w.downloadSpeed(), Up: w.uploadSpeed(), Received: w.downloaded,
-            Have: total ? have * 100 / total : 0, Requests: w.requests.length, Seeder: total > 0 && have === total, Incoming: !!w.incoming, Choking: w.peerChoking
+            Have: total ? have * 100 / total : 0, Requests: w.requests.length, Seeder: total > 0 && have === total, Incoming: !!w.incoming, Choking: w.peerChoking,
+            Utp: !!w.utp, Encrypted: w.encrypted
         };
     });
 }
@@ -561,13 +568,18 @@ function cacheInfo(e, peers) {
 function publicSettings() {
     return {
         CacheSize: settings.CacheSize, ReaderReadAHead: 95, PreloadCache: settings.PreloadCache, ConnectionsLimit: settings.ConnectionsLimit,
-        TorrentDisconnectTimeout: IDLE_MS / 1000, PeersListenPort: PEER_PORT, EnableDHT: true, EnableUPNP: false, EnableUTP: false, DisableUTP: true,
-        EnableIPv6: false, DownloadRateLimit: 0, UploadRateLimit: 0, RetrackersMode: 1, ResponsiveMode: false, UseDisk: false
+        TorrentDisconnectTimeout: IDLE_MS / 1000, PeersListenPort: PEER_PORT, EnableDHT: true, EnableUPNP: !!settings.EnableUPNP, DisableUPNP: !settings.EnableUPNP,
+        EnableUTP: !!settings.EnableUTP, DisableUTP: !settings.EnableUTP, EnableIPv6: false, DownloadRateLimit: 0, UploadRateLimit: 0, RetrackersMode: 1, ResponsiveMode: false, UseDisk: false
     };
 }
 
 function applySettings(sets) {
     var auto = settings.CacheSize;
+    // у TorrServer выключатели обратные (DisableUTP); решает тот из двух, который сдвинули
+    if (sets) ['UTP', 'UPNP'].forEach(function (name) {
+        var off = sets['Disable' + name], on = sets['Enable' + name];
+        if (off !== undefined && !off !== !!settings['Enable' + name] && (on === undefined || !!on === !!settings['Enable' + name])) sets['Enable' + name] = !off;
+    });
     Object.keys(DEFAULTS).forEach(function (key) {
         var v = sets ? Number(sets[key]) : DEFAULTS[key];
         if (sets && !(sets[key] !== undefined && v >= 0)) return;
@@ -581,7 +593,17 @@ function applySettings(sets) {
     var saved = {};
     Object.keys(settings).forEach(function (key) { if (key !== 'CacheSize' || cacheChosen) saved[key] = settings[key]; });
     writeJson('settings.json', saved);
+    applyNetwork();
     Object.keys(entries).forEach(function (h) { updateWindows(entries[h]); });
+}
+
+function applyNetwork() {
+    swarm.setUtp(!!settings.EnableUTP, PEER_PORT, function (e) { log('uTP, порт ' + PEER_PORT + ': ' + e.message); });
+    tickUpnp();
+}
+
+function tickUpnp() {
+    upnp.tick(Object.keys(entries).some(function (h) { return entries[h].engine; }), !!settings.EnableUPNP);
 }
 
 function start(dataDir, logger, free) {
@@ -607,8 +629,16 @@ function start(dataDir, logger, free) {
             if (!entries[name.split('.')[0]] && now() - fs.statSync(file).mtime.getTime() > META_KEEP_MS) fs.unlinkSync(file);
         });
     } catch (e) {}
-    require('./swarm').listen(PEER_PORT, function (e) { log('порт пиров ' + PEER_PORT + ': ' + e.message); });
-    setInterval(tick, TICK_MS);
+    swarm.listen(PEER_PORT, function (e) { log('порт пиров ' + PEER_PORT + ': ' + e.message); });
+    upnp.start(PEER_PORT, log, function (port) {
+        outerPort = port;
+        Object.keys(entries).forEach(function (h) { if (entries[h].engine) entries[h].engine.setPort(port); });
+    });
+    applyNetwork();
+    setInterval(function () {
+        tick();
+        tickUpnp();
+    }, TICK_MS);
 }
 
 module.exports = {
@@ -634,7 +664,7 @@ module.exports = {
             return sum + (engine && engine.torrent ? engine.allocated * engine.torrent.pieceLength : 0);
         }, 0);
     },
-    settings: publicSettings, applySettings: applySettings, streams: streams, peersPort: PEER_PORT,
+    closePort: upnp.close, settings: publicSettings, applySettings: applySettings, streams: streams, peersPort: PEER_PORT,
     cacheAuto: function () { return !cacheChosen; },
     waitInfo: waitInfo, preload: preload, openReader: openReader, closeReader: closeReader, readNext: readNext
 };

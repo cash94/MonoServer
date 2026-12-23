@@ -23,11 +23,12 @@ function sharedDht() {
     return dht;
 }
 
-function start(infoHash, peerId, port, trackers, onpeer, connected) {
+/** options: port, trackers, open — спрашивать и DHT (закрытым торрентам нельзя) */
+function start(infoHash, peerId, options, onpeer, connected) {
     var self = { onpeer: onpeer, length: undefined };
-    var stopped = false, busy = false, announcedAt = 0, timer = null, tracker = null;
+    var port = options.port, stopped = false, busy = false, announcedAt = 0, timer = null, tracker = null;
 
-    active[infoHash] = self;
+    if (options.open) active[infoHash] = self;
 
     function lookup() {
         if (stopped || busy) return;
@@ -36,18 +37,25 @@ function start(infoHash, peerId, port, trackers, onpeer, connected) {
         sharedDht().announce(infoHash, port, function () { busy = false; });
     }
 
-    lookup();
-    timer = setInterval(function () {
-        if (connected() < ENOUGH || Date.now() - announcedAt > ANNOUNCE_MS) lookup();
-    }, RELOOKUP_MS);
+    if (options.open) {
+        lookup();
+        timer = setInterval(function () {
+            if (connected() < ENOUGH || Date.now() - announcedAt > ANNOUNCE_MS) lookup();
+        }, RELOOKUP_MS);
+    }
 
-    tracker = new Tracker(bufferFrom(peerId), port, { infoHash: infoHash, announce: trackers });
+    tracker = new Tracker(bufferFrom(peerId), port, { infoHash: infoHash, announce: options.trackers });
     tracker.on('peer', function (addr) { if (!stopped) onpeer(addr); });
     tracker.on('warning', function () {});
     tracker.on('error', function () {});
     tracker.start();
 
     self.setLength = function (length) { tracker.torrentLength = length; };
+    self.setPort = function (value) {
+        if (value === port) return;
+        port = tracker._port = value;
+        announcedAt = 0;
+    };
     self.stop = function () {
         if (stopped) return;
         stopped = true;

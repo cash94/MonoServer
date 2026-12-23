@@ -13,6 +13,8 @@ var bufferFrom = require('buffer-from');
 var parseTorrent = require('parse-torrent');
 var Swarm = require('./swarm').Swarm;
 var discovery = require('./discovery');
+var Pex = require('./pex');
+var VERSION = require('./package.json').version;
 
 var BLOCK = 16384;
 var MIN_REQUESTS = 5;
@@ -24,6 +26,7 @@ var STRIKES_MAX = 3;
 var STRIKES_MS = 120000;
 var RECHOKE_MS = 10000;
 var UPLOAD_SLOTS = 4;
+var REFUSED_MS = 30000;        // пир отказал в куске — пока не просить
 var META_BLOCK = 16384;
 var META_MAX = 8 * 1024 * 1024;
 var PEER_PREFIX = '-MS0300-';
@@ -83,18 +86,59 @@ function Engine(infoHash, options) {
     this._updating = false;
 
     var self = this;
-    var peerId = PEER_PREFIX + hat(48);
-    this.swarm = new Swarm(infoHash, peerId, options.connections);
+    this.port = options.port;
+    this.private = false;           // закрытый торрент (BEP 27)
+    this._options = options;
+    this._foreign = {};             // пиры не от собственных трекеров торрента
+    this._discovery = null;
+    this._peerId = PEER_PREFIX + hat(48);
+    this.swarm = new Swarm(infoHash, this._peerId, options.connections);
+    this.swarm.on('unreachable', function (addr) { self._pex.unreachable(addr); });
+    this._pex = new Pex({
+        wires: function () { return self.swarm.wires; },
+        find: function (addr) { return self.swarm.find(addr); },
+        add: function (addr) { self._addPeer(addr, true); },
+        punch: function (addr) { if (!self._blocked[addr.split(':')[0]]) self.swarm.punch(addr); },
+        seeder: function (wire) { return self.isSeeder(wire); }
+    });
     this.swarm.on('wire', function (wire) { self._onwire(wire); });
     this._rechokeTimer = setInterval(function () { self._rechoke(); }, RECHOKE_MS);
-    this._discovery = discovery.start(infoHash, peerId, options.port, options.trackers, function (addr) {
-        if (!self._blocked[addr.split(':')[0]]) self.swarm.add(addr);
-    }, function () { return self.swarm.wires.length; });
-
+    // Метаданные известны — сначала узнать из них, не закрыт ли торрент
     if (options.metadata) process.nextTick(function () { if (!self.destroyed) self._ontorrent(options.metadata); });
+    else this._discover();
 }
 
 util.inherits(Engine, EventEmitter);
+
+Engine.prototype._addPeer = function (addr, foreign) {
+    if (this._blocked[addr.split(':')[0]]) return;
+    if (foreign && !this.torrent) this._foreign[addr] = true;
+    this.swarm.add(addr);
+};
+
+/** Искать пиров; закрытому торренту — только его собственные трекеры */
+Engine.prototype._discover = function () {
+    var self = this, own = this._options.trackers;
+    if (this._discovery) this._discovery.stop();
+    this._discovery = discovery.start(this.infoHash, this._peerId, {
+        port: this.port, open: !this.private, trackers: this.private ? own : own.concat(this._options.retrackers || [])
+    }, function (addr) { self._addPeer(addr, !self.private); }, function () { return self.swarm.wires.length; });
+};
+
+Engine.prototype._close = function () {
+    var self = this;
+    this.private = true;
+    this._pex.stop();
+    this.swarm.wires.forEach(function (wire) { self._hello(wire); });
+    Object.keys(this._foreign).forEach(function (addr) { self.swarm.remove(addr); });
+    if (this._discovery) this._discover();
+};
+
+/** Порт, на котором нас видно снаружи */
+Engine.prototype.setPort = function (port) {
+    this.port = port;
+    if (this._discovery) this._discovery.setPort(port);
+};
 
 /** Файл .torrent из одних метаданных: info байт в байт, иначе хэш не сойдётся */
 Engine.torrentFile = function (metadata) {
@@ -117,6 +161,9 @@ Engine.prototype._ontorrent = function (metadata) {
     for (var i = 0; i <= last; i++) {
         this.pieces.push(new Piece(i === last ? (torrent.length - last * torrent.pieceLength) : torrent.pieceLength));
     }
+    if (torrent.private) this._close();
+    this._foreign = {};
+    if (!this._discovery) this._discover();
     this._discovery.setLength(torrent.length);
     this.swarm.wires.slice().forEach(this._startWire, this);
     this.emit('ready');
@@ -126,7 +173,8 @@ Engine.prototype.destroy = function () {
     if (this.destroyed) return;
     this.destroyed = true;
     clearInterval(this._rechokeTimer);
-    this._discovery.stop();
+    if (this._discovery) this._discovery.stop();
+    this._pex.stop();
     this.swarm.destroy();
     this.pieces = [];
     this.windows = [];
@@ -237,8 +285,13 @@ function queueSize(wire) {
     return Math.min(MAX_REQUESTS, MIN_REQUESTS + Math.floor(wire.downloadSpeed() / BLOCK));
 }
 
+// Кусок у пира есть, и он его отдаст: разрешил запросы или именно этот (BEP 6)
+function gives(wire, index) {
+    return wire.peerPieces[index] && (!wire.peerChoking || wire.allowed[index]) && !(wire.refused[index] > Date.now());
+}
+
 Engine.prototype._updateWire = function (wire) {
-    if (wire.peerChoking || !wire.started) return;
+    if (!wire.started || (wire.peerChoking && !wire.anyAllowed)) return;
     if (!wire.downloaded) return this._probeWire(wire);
     if (!this._select(wire, false)) this._select(wire, true);
 };
@@ -248,7 +301,7 @@ Engine.prototype._probeWire = function (wire) {
     if (wire.requests.length) return;
     for (var i = this.windows.length - 1; i >= 0; i--) {
         for (var j = this.windows[i].to; j >= this.windows[i].from; j--) {
-            if (wire.peerPieces[j] && this._request(wire, j, false)) return;
+            if (gives(wire, j) && this._request(wire, j, false)) return;
         }
     }
     // всё уже разобрано — подхватить чужое медленное
@@ -262,7 +315,7 @@ Engine.prototype._select = function (wire, hotswap) {
     for (var i = 0; i < this.windows.length; i++) {
         var w = this.windows[i];
         for (var j = w.from; j <= w.to; j++) {
-            if (this.pieces[j].done || !wire.peerPieces[j] || !rank(j)) continue;
+            if (this.pieces[j].done || !gives(wire, j) || !rank(j)) continue;
             while (wire.requests.length < max && this._request(wire, j, hotswap || this._critical[j])) {}
             if (wire.requests.length >= max) return true;
         }
@@ -326,6 +379,7 @@ Engine.prototype._request = function (wire, index, hotswap) {
     wire.request(index, block * BLOCK, p.size(block), function (err, data) {
         if (self.destroyed) return;
         self._schedule();
+        if (err && err.rejected) wire.refused[index] = Date.now() + REFUSED_MS;
         if (p.stamp !== stamp || p.done) return;
         var mine = p.owners[block] === wire;
         if (mine) delete p.owners[block];
@@ -384,8 +438,11 @@ Engine.prototype._strike = function (wire) {
 Engine.prototype._onwire = function (wire) {
     wire.strikes = [];
     wire.started = false;
+    wire.refused = {};
+    wire.anyAllowed = false;
     // bitfield идёт первым после рукопожатия; пустой не нужен
     if (this.allocated) wire.bitfield(this.have);
+    else wire.haveNone();
     this._exchange(wire);
     if (this.torrent) this._startWire(wire);
 };
@@ -403,6 +460,11 @@ Engine.prototype._startWire = function (wire) {
         timer = setTimeout(onchoked, CHOKE_TIMEOUT);
     }
     function update() { self._schedule(); }
+    // число кусков известно только теперь
+    function haveAll() {
+        for (var i = 0; i < self.pieces.length; i++) wire.peerPieces[i] = true;
+        update();
+    }
 
     timer = setTimeout(onchoked, CHOKE_TIMEOUT);
     wire.on('close', function () { clearTimeout(timer); });
@@ -410,6 +472,10 @@ Engine.prototype._startWire = function (wire) {
     wire.on('unchoke', function () { clearTimeout(timer); update(); });
     wire.on('bitfield', update);
     wire.on('have', update);
+    wire.on('have-all', haveAll);
+    wire.on('allowed', function () { wire.anyAllowed = true; update(); });
+    if (wire.peerHaveAll) haveAll();
+    wire.anyAllowed = Object.keys(wire.allowed).length > 0;
     wire.on('request', function (index, offset, length, cb) {
         var data = self.pieces[index] && self.pieces[index].done ? self.pieces[index].buffer : null;
         if (!data || length > 131072 || offset + length > data.length) return cb(new Error('нет куска'));
@@ -443,21 +509,33 @@ Engine.prototype._rechoke = function () {
     });
 };
 
-// ---------- метаданные от пиров (ut_metadata, BEP 9) ----------
+// ---------- расширения (BEP 10): метаданные от пиров (ut_metadata, BEP 9) и пиры от пиров (pex.js) ----------
+
+var OUR_ID = 1;
+
+Engine.prototype._hello = function (wire) {
+    if (!wire.peerExtensions.extended) return;
+    var hello = { m: { ut_metadata: OUR_ID }, p: this.port, reqq: 250, v: 'MonoServer ' + VERSION };
+    this._pex.describe(hello.m);
+    if (this.metadata) hello.metadata_size = this.metadata.length;
+    wire.extended(0, hello);
+};
 
 Engine.prototype._exchange = function (wire) {
     var self = this;
-    var OUR_ID = 1;
 
     wire.on('extended', function (id, ext) {
         if (id === 0) onhandshake(ext);
         else if (id === OUR_ID) onmessage(ext);
+        else self._pex.onmessage(wire, id, ext);
     });
 
     function onhandshake(ext) {
         var h;
         try { h = bncode.decode(ext); } catch (e) { return; }
-        if (!h || !h.m || h.m.ut_metadata === undefined || wire.metaChannel) return;
+        if (!h || typeof h !== 'object') return;
+        self._pex.onhandshake(wire, h);
+        if (!h.m || !h.m.ut_metadata || wire.metaChannel) return;
         wire.metaChannel = h.m.ut_metadata;
         wire.metaSize = h.metadata_size;
         if (self.metadata || !(wire.metaSize > 0 && wire.metaSize <= META_MAX)) return;
@@ -494,10 +572,7 @@ Engine.prototype._exchange = function (wire) {
         if (sha1(metadata) === self.infoHash) self._ontorrent(metadata);
     }
 
-    if (!wire.peerExtensions.extended) return;
-    var hello = { m: { ut_metadata: OUR_ID } };
-    if (this.metadata) hello.metadata_size = this.metadata.length;
-    wire.extended(0, hello);
+    this._hello(wire);
 };
 
 module.exports = Engine;

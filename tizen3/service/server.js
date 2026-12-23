@@ -449,4 +449,5 @@ module.exports.onExit = function () {
     run.exit = true;
     run.beat = Date.now();
     saveRuns();
+    torrents.closePort();
 };

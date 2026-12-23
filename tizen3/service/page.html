@@ -2157,6 +2157,8 @@ details[open] summary svg.i { transform: rotate(90deg); }
     var flags = [];
     if (p.Seeder) flags.push('сид');
     if (p.Incoming) flags.push('входящий');
+    if (p.Utp) flags.push('uTP');
+    if (p.Encrypted) flags.push('шифр');
     if (p.Choking) flags.push('choke');
     return flags;
   }
@@ -2508,7 +2510,9 @@ details[open] summary svg.i { transform: rotate(90deg); }
       ['CacheSize', 'cache', 'Кэш на торрент', 'В памяти телевизора. Пока вы не измените размер, сервер выбирает его сам: 64 МБ, если свободно от 200 МБ, иначе 32 МБ', { min: 16, max: 96, unit: 'МБ' }],
       ['PreloadCache', 'range', 'Предзагрузка', 'Сколько скачать, прежде чем видео начнётся', { min: 0, max: 100 }]] },
     { title: 'Скорость', fields: [
-      ['ConnectionsLimit', 'range', 'Пиров на торрент', 'Больше пиров — выше скорость, но и нагрузка на телевизор', { min: 5, max: 80, plain: true }]] }
+      ['ConnectionsLimit', 'range', 'Пиров на торрент', 'Больше пиров — выше скорость, но и нагрузка на телевизор', { min: 5, max: 80, plain: true }],
+      ['EnableUTP', 'bool', 'Соединения uTP', 'Связь по UDP с пирами, до которых иначе не дойти, в том числе через их роутер. На слабом телевизоре можно выключить'],
+      ['EnableUPNP', 'bool', 'Открывать порт на роутере', 'UPnP: пиры смогут подключаться к телевизору сами. Порт открыт, пока открыт торрент']] }
   ];
   var CACHE_PRESETS = [32, 48, 64, 96];
   var settings = null, setBase = '';

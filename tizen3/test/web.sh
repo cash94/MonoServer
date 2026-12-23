@@ -13,7 +13,7 @@ curl -s -m 9 --interface 127.0.0.2 -o /dev/null "$B/stream/x?link=$h&index=1&pla
 curl -s -m 9 -r 8000000- -o /dev/null "$B/stream/x?link=$h&index=1&play" --limit-rate 1M & sleep 5
 ok "зрители" "$(curl -s $B/api/streams | js 'd.streams.map(function(s){return [s.who||s.ip,s.sent>1e6,s.seconds>2,s.title].join()}).sort().join(";")')" "127.0.0.2,true,true,Имя;Этот телевизор,true,true,Имя"
 ok "читатели" "$(curl -s $B/cache -d "{\"hash\":\"$h\"}" | js '[d.Readers.length,d.Readers[0].Primary,d.Readers.every(function(r){return r.Kind==="watch"&&r.Ahead<=r.Window&&r.Pos<r.FileLength&&r.WindowReady<=r.WindowPieces}),d.Peers===undefined,d.Torrent.stat].join()')" "2,true,true,true,3"
-ok "пиры" "$(curl -s $B/cache -d "{\"hash\":\"$h\",\"peers\":true}" | js 'var p=d.Peers[0];[p.Seeder,p.Received>1e6,p.Address].join()')" "true,true,127.0.0.1:$((P+1))"
+ok "пиры" "$(curl -s $B/cache -d "{\"hash\":\"$h\",\"peers\":true}" | js 'd.Peers.some(function(p){return p.Seeder&&p.Received>1e6&&/^[0-9.]+:[0-9]+$/.test(p.Address)&&p.Utp===false&&p.Encrypted===false})')" true
 ok "версия" "$(curl -s $B/version | js '[d.active,d.peers_port,d.cache_auto,d.memory_mb>5&&d.memory_mb<=d.rss_mb,d.total_mb>0].join()')" "1,42069,true,true,true"
 q=$(curl -s "$B/log?after=0" | js 'd.seq'); ok "журнал с начала" "$(curl -s "$B/log?after=0" | js 'd.lines.length>3&&d.lines.length<=d.seq')" true
 ok "журнал: нового нет" "$(curl -s "$B/log?after=$q" | js 'd.lines.length')" 0

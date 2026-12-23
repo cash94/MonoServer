@@ -960,7 +960,14 @@ impl Engine {
             peer_limit: Some(Self::peer_limit(&self.settings.read())),
             // Очередь запросов к пиру — полсекунды его скорости, а не всегда 2 МБ: у
             // медленного это 7 с, и перемотка ждала, пока он отдаст старое место
-            peer_opts: Some(PeerConnectionOptions { max_request_window: Some(MAX_REQUESTS), paced_requests: true, ..Default::default() }),
+            // Живой пир отвечает на соединение за 0,2–1,4 с, а мёртвых адресов большинство:
+            // по 10 с на каждый очередь до живых не доходила
+            peer_opts: Some(PeerConnectionOptions {
+                max_request_window: Some(MAX_REQUESTS),
+                paced_requests: true,
+                connect_timeout: Some(Duration::from_secs(4)),
+                ..Default::default()
+            }),
             trackers: if trackers.is_empty() { None } else { Some(trackers) },
             ..Default::default()
         };

@@ -480,6 +480,61 @@ details[open] summary svg.i { transform: rotate(90deg); }
   .hide-md { display: none; }
 }
 
+/* ---------- Плеер ---------- */
+#pl-modal { padding: 0; background: #000; }
+#pl-modal .dialog { position: relative; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; background: #000; color: #fff; overflow: hidden; transform: none; transition: none; }
+#pl-video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; }
+.pl-top, .pl-hud { position: absolute; left: 0; right: 0; z-index: 2; padding: 16px 24px; transition: opacity .2s ease; }
+.pl-top { top: 0; display: flex; align-items: flex-start; gap: 12px; padding-top: calc(16px + env(safe-area-inset-top, 0px)); padding-bottom: 48px; background: linear-gradient(rgba(0,0,0,.72), transparent); pointer-events: none; }
+.pl-top .xb { pointer-events: auto; }
+.pl-name { flex: 1 1 0; min-width: 0; padding-top: 6px; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.pl-name small { display: block; color: rgba(255,255,255,.66); font-size: 13px; font-weight: 500; }
+.pl-hud { bottom: 0; padding-top: 56px; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, rgba(0,0,0,.78)); }
+.pl-time { display: flex; align-items: center; gap: 14px; font-size: 14px; font-weight: 550; font-variant-numeric: tabular-nums; }
+.pl-row { display: flex; align-items: center; margin-top: 8px; }
+.pl-row > div { display: flex; align-items: center; gap: 6px; }
+.pl-side { flex: 1 1 0; }
+.pl-side.r { justify-content: flex-end; }
+#pl-modal .xb { width: 44px; height: 44px; border-radius: 50%; color: #fff; }
+#pl-modal .xb svg.i { width: 24px; height: 24px; }
+#pl-modal .xb:disabled { opacity: .3; cursor: default; }
+#pl-modal .xb.on, #pl-modal .xb.pl-play { background: rgba(255,255,255,.16); }
+#pl-modal .xb.pl-play { width: 56px; height: 56px; margin: 0 6px; }
+#pl-modal .xb.pl-play svg.i { width: 28px; height: 28px; }
+#pl-modal .btn { background: rgba(255,255,255,.16); color: #fff; }
+#pl-modal .btn.primary { background: #fff; color: #111315; }
+#pl-modal a:focus, #pl-modal button:focus, #pl-modal input:focus { outline-color: #fff; }
+/* Полоса с тремя цветами: просмотрено, загружено, остальное */
+#pl-modal .pl-range { height: 24px; --p: 0%; --b: 0%; }
+#pl-modal #pl-seek { flex: 1 1 0; width: auto; min-width: 0; }
+#pl-modal #pl-vol { width: 92px; margin-right: 8px; }
+#pl-modal .pl-range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--p), rgba(255,255,255,.5) var(--p), rgba(255,255,255,.5) var(--b), rgba(255,255,255,.24) var(--b)); }
+#pl-modal .pl-range::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, #fff var(--p), rgba(255,255,255,.5) var(--p), rgba(255,255,255,.5) var(--b), rgba(255,255,255,.24) var(--b)); }
+#pl-modal .pl-range::-moz-range-progress { background: none; }
+#pl-modal .pl-range::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; background: #fff; box-shadow: none; }
+#pl-modal .pl-range::-moz-range-thumb { width: 14px; height: 14px; background: #fff; box-shadow: none; }
+.pl-mid { position: absolute; top: 50%; left: 50%; z-index: 1; display: none; width: 440px; max-width: calc(100% - 48px); text-align: center; transform: translate(-50%, -50%); pointer-events: none; text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+.pl-mid.on { display: block; }
+.pl-mid.err { z-index: 3; padding: 22px; border-radius: 16px; background: rgba(20,22,25,.94); text-shadow: none; pointer-events: auto; }
+.pl-spin { width: 44px; height: 44px; margin: 0 auto 12px; border: 3px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: plspin .9s linear infinite; }
+.pl-mid.err .pl-spin, .pl-mid:not(.err) .pl-acts { display: none; }
+@keyframes plspin { to { transform: rotate(360deg); } }
+.pl-acts { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.pl-subs { position: absolute; left: 5%; right: 5%; bottom: 5%; z-index: 1; text-align: center; font-size: clamp(17px, 2.6vw, 40px); font-weight: 600; line-height: 1.3; white-space: pre-line; text-shadow: 0 0 4px #000, 0 1px 3px #000, 0 0 8px rgba(0,0,0,.7); pointer-events: none; transition: bottom .2s ease; }
+.dialog:not(.idle) .pl-subs { bottom: 158px; }
+.pl-menu { position: absolute; right: 24px; bottom: 134px; z-index: 4; display: none; width: 340px; max-width: calc(100% - 28px); max-height: calc(100% - 210px); padding: 8px; overflow-y: auto; border-radius: 14px; background: rgba(24,26,29,.97); box-shadow: 0 16px 48px rgba(0,0,0,.5); }
+.pl-menu.on { display: block; }
+.pl-menu h3 { padding: 8px 12px 4px; color: rgba(255,255,255,.6); font-size: 13px; }
+.pl-menu p { padding: 6px 12px 10px; color: rgba(255,255,255,.66); }
+.pl-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 9px; background: none; color: #fff; text-align: left; cursor: pointer; }
+.pl-menu button:before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.pl-menu button.on:before { background: #fff; }
+.pl-menu button:disabled { opacity: .45; cursor: default; }
+.idle .pl-top, .idle .pl-hud { opacity: 0; pointer-events: none; }
+.idle .pl-top .xb { pointer-events: none; }
+.dialog.idle { cursor: none; }
+@media (hover: hover) { #pl-modal .xb:hover:not(:disabled), .pl-menu button:hover:not(:disabled) { background: rgba(255,255,255,.12); color: #fff; } }
+
 /* ---------- Телефон ---------- */
 @media (max-width: 700px) {
   :root { --side: 0px; --tabbar: calc(58px + env(safe-area-inset-bottom, 0px)); }
@@ -520,6 +575,13 @@ details[open] summary svg.i { transform: rotate(90deg); }
   .selbar { left: 10px; right: 10px; bottom: calc(var(--tabbar) + 10px); max-width: none; padding: 7px 7px 7px 16px; transform: translateY(140px); }
   .selbar.on { transform: none; }
   .selbar b { flex: 1 1 0; }
+  /* Плеер */
+  .pl-top, .pl-hud { padding-left: 14px; padding-right: 14px; }
+  .pl-row > div { gap: 0; }
+  .pl-row { justify-content: space-between; }
+  .pl-side, .pl-side.r { flex: 0 1 auto; }
+  .pl-side:empty, #pl-vol, #pl-mute { display: none; }
+  .pl-menu { right: 14px; }
   .toast { left: 14px; right: 14px; bottom: calc(var(--tabbar) + 12px); max-width: none; transform: translateY(24px); text-align: center; }
   .toast.on { transform: none; }
   /* Окна — листом снизу */
@@ -622,6 +684,15 @@ details[open] summary svg.i { transform: rotate(90deg); }
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="i-find" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-back10" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><text x="12.3" y="15.2" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">10</text></symbol>
+  <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><text x="11.7" y="15.2" text-anchor="middle" font-size="8" font-weight="700" fill="currentColor" stroke="none">10</text></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18 5.5 8.5 12l9.5 6.5z" fill="currentColor"/><path d="M5.5 5.5v13"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M6 5.5l9.5 6.5L6 18.5z" fill="currentColor"/><path d="M18.5 5.5v13"/></symbol>
+  <symbol id="i-tracks" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M7.5 8.5h9M7.5 12.5h5.5"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M8.5 3.5h-3a2 2 0 0 0-2 2v3M20.5 8.5v-3a2 2 0 0 0-2-2h-3M15.5 20.5h3a2 2 0 0 0 2-2v-3M3.5 15.5v3a2 2 0 0 0 2 2h3"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
@@ -881,6 +952,33 @@ details[open] summary svg.i { transform: rotate(90deg); }
 <div class="modal" id="dt-modal"><div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="dt-title" tabindex="-1">
   <div class="dlg-head"><h2 id="dt-title"></h2><button class="xb" type="button" data-close="dt-modal" aria-label="Закрыть"><svg class="i" aria-hidden="true"><use xlink:href="#i-x" href="#i-x"/></svg></button></div>
   <div class="dlg-body" id="dt-body"></div>
+</div></div>
+
+<div class="modal" id="pl-modal"><div class="dialog idle" id="pl" role="dialog" aria-modal="true" aria-label="Плеер" tabindex="-1">
+  <video id="pl-video" playsinline preload="auto"></video>
+  <div class="pl-subs" id="pl-subs"></div>
+  <div class="pl-mid" id="pl-mid" role="status"><div class="pl-spin"></div><div id="pl-text"></div><div class="pl-acts"><button class="btn primary" type="button" id="pl-retry">Повторить</button><a class="btn" id="pl-raw" target="_blank" rel="noopener">Открыть файл</a></div></div>
+  <div class="pl-top"><div class="pl-name"><span id="pl-title"></span><small id="pl-sub"></small></div><button class="xb" type="button" data-close="pl-modal" aria-label="Закрыть плеер"><svg class="i" aria-hidden="true"><use xlink:href="#i-x" href="#i-x"/></svg></button></div>
+  <div class="pl-hud">
+    <div class="pl-time"><span id="pl-cur">0:00</span><input class="pl-range" id="pl-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Перемотка"><span id="pl-dur">0:00</span></div>
+    <div class="pl-row">
+      <div class="pl-side"></div>
+      <div>
+        <button class="xb" type="button" id="pl-prev" title="Предыдущий файл" aria-label="Предыдущий файл"><svg class="i" aria-hidden="true"><use xlink:href="#i-prev" href="#i-prev"/></svg></button>
+        <button class="xb" type="button" id="pl-back" title="Назад на 10 секунд" aria-label="Назад на 10 секунд"><svg class="i" aria-hidden="true"><use xlink:href="#i-back10" href="#i-back10"/></svg></button>
+        <button class="xb pl-play" type="button" id="pl-play" aria-label="Воспроизвести"></button>
+        <button class="xb" type="button" id="pl-fwd" title="Вперёд на 10 секунд" aria-label="Вперёд на 10 секунд"><svg class="i" aria-hidden="true"><use xlink:href="#i-fwd10" href="#i-fwd10"/></svg></button>
+        <button class="xb" type="button" id="pl-next" title="Следующий файл" aria-label="Следующий файл"><svg class="i" aria-hidden="true"><use xlink:href="#i-next" href="#i-next"/></svg></button>
+      </div>
+      <div class="pl-side r">
+        <button class="xb" type="button" id="pl-mute" aria-label="Звук"></button>
+        <input class="pl-range" id="pl-vol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Громкость">
+        <button class="xb" type="button" id="pl-tracks" title="Звук и субтитры" aria-label="Звук и субтитры"><svg class="i" aria-hidden="true"><use xlink:href="#i-tracks" href="#i-tracks"/></svg></button>
+        <button class="xb" type="button" id="pl-full" title="Во весь экран" aria-label="Во весь экран"><svg class="i" aria-hidden="true"><use xlink:href="#i-full" href="#i-full"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div class="pl-menu" id="pl-menu"></div>
 </div></div>
 
 <div class="modal" id="us-modal"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="us-title" tabindex="-1">
@@ -1576,6 +1674,7 @@ details[open] summary svg.i { transform: rotate(90deg); }
     else if (act === 'cache') openCache(hash);
     else if (act === 'drop') dropTorrent(hash);
     else if (act === 'rem') removeTorrent(hash);
+    else if (act === 'watch') openPlayer(hash, el.getAttribute('data-id'));
     else if (act === 'preload') {
       el.textContent = 'Загружаю…';
       el.disabled = true;
@@ -1603,10 +1702,403 @@ details[open] summary svg.i { transform: rotate(90deg); }
       var dir = path.substring(0, path.length - name.length).replace(/\/$/, '');
       html += '<li><span class="fname">' + esc(name) + '<small>' + bytes(f.length) + (dir ? ', ' + esc(dir) : '') + '</small></span>' +
         '<span class="facts"><button class="btn small" type="button" data-act="preload" data-id="' + f.id + '">Предзагрузить</button>' +
-        '<a class="btn small primary" href="' + esc(playUrl(t, f)) + '" target="_blank" rel="noopener" data-act="open">Открыть</a></span></li>';
+        '<a class="btn small' + (isVideo(f) ? '' : ' primary') + '" href="' + esc(playUrl(t, f)) + '" target="_blank" rel="noopener" data-act="open">Открыть</a>' +
+        (isVideo(f) ? '<button class="btn small primary" type="button" data-act="watch" data-id="' + f.id + '">Смотреть</button>' : '') + '</span></li>';
     }
     return html + '</ul>';
   }
+
+  // ==================== плеер ====================
+  // Сначала файл играет сам браузер. Не открыл, не показал картинку или не
+  // декодировал звук (AC3, DTS в MKV) — подключается WASM-плеер TorrStream:
+  // он лежит на GitHub и скачивается только в этот момент
+  var WASM_BASE = 'https://cash94.github.io/msx/js/';
+  var AUDIO_CHECK = 1;   // секунд показа, после которых ясно, декодируется ли звук
+  var pl = null;         // открытый файл, null — плеер закрыт
+  var plIdle = null, plDrag = false, plTouch = false;
+
+  function isVideo(f) { return /\.(mkv|mp4|m4v|mov|webm|avi|ts|m2ts|mts|mpe?g|wmv|flv|3gp|ogv)$/i.test(f.path || ''); }
+  function clock(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = ('0' + s % 60).slice(-2);
+    return h ? h + ':' + ('0' + m).slice(-2) + ':' + sec : m + ':' + sec;
+  }
+  function stored(key, value) {
+    try {
+      if (value === undefined) return JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) { }
+    return null;
+  }
+
+  function openPlayer(hash, id) {
+    var t = torrentBy(hash), files = t ? filesOf(t).filter(isVideo) : [], at = -1;
+    for (var i = 0; i < files.length; i++) if (String(files[i].id) === String(id)) at = i;
+    if (at < 0) return;
+    openModal('pl-modal');
+    var vol = stored('ms_volume');
+    if (vol != null) $('pl-video').volume = vol;
+    plStart(t, files, at, {});
+  }
+
+  // keep — с чем шёл прошлый файл раздачи: у серий те же дорожки и те же кодеки
+  function plStart(t, files, at, keep) {
+    var f = files[at], pos = (stored('ms_positions') || {})[t.hash + ':' + f.id];
+    plStop();
+    pl = { t: t, f: f, files: files, at: at, url: location.origin + playUrl(t, f), mode: '', want: true, start: pos ? pos[0] : 0,
+      audio: keep.audio || 0, sub: keep.sub === undefined ? -1 : keep.sub, tracks: null, checked: false, silent: false, saved: 0, waitFrom: Date.now() };
+    $('pl-title').textContent = baseName(f.path);
+    $('pl-sub').textContent = pl.start ? 'Продолжаю с ' + clock(pl.start) : titleOf(t) === baseName(f.path) ? '' : titleOf(t);
+    $('pl-raw').href = playUrl(t, f);
+    $('pl-prev').disabled = at === 0;
+    $('pl-next').disabled = at === files.length - 1;
+    $('pl-prev').style.display = $('pl-next').style.display = files.length > 1 ? '' : 'none';
+    plMenu(false);
+    plWake();
+    if (keep.wasm) plWasm('', pl.start); else plNative(pl.start);
+    plPaint();
+  }
+
+  function plStop() {
+    var v = $('pl-video');
+    if (!pl) return;
+    plSave();
+    if (pl.prober) pl.prober.terminate();
+    pl = null;
+    if (window.WasmPlayback) WasmPlayback.detach();
+    v.removeAttribute('src');
+    v.load();
+    $('pl-subs').textContent = '';
+    $('pl-mid').className = 'pl-mid';
+  }
+
+  function plNative(at) {
+    var v = $('pl-video');
+    pl.mode = 'native'; pl.start = at; pl.waitFrom = Date.now();
+    v.removeAttribute('crossorigin');
+    v.src = pl.url;
+    plPlay();
+  }
+
+  // Запрет автозапуска — не ошибка: останется кнопка ▶
+  function plPlay() {
+    var me = pl, p;
+    if (!pl) return;
+    pl.want = true;
+    p = $('pl-video').play();
+    if (p && p.catch) p.catch(function (e) { if (pl === me && e && e.name === 'NotAllowedError') { pl.want = false; plPaint(); } });
+  }
+
+  // Слышен ли файл: свойство у каждого движка своё, нет ни одного — верим, что да
+  function plHasAudio(v) {
+    if (v.webkitAudioDecodedByteCount !== undefined) return v.webkitAudioDecodedByteCount > 0;
+    if (v.mozHasAudio !== undefined) return v.mozHasAudio;
+    return !v.audioTracks || v.audioTracks.length > 0;
+  }
+
+  // ---------- WASM ----------
+  function wasmMissing() {
+    if (typeof WebAssembly !== 'object' || typeof Worker !== 'function') return 'в этом браузере нет WebAssembly';
+    if (!window.MediaSource && !window.ManagedMediaSource) return 'в этом браузере нет MediaSource';
+    return '';
+  }
+  // Плеер TorrStream ждёт его глобальные имена — подставляем, как плагин для Lampa
+  function loadWasm(cb) {
+    var why = wasmMissing();
+    if (why) { cb(why); return; }
+    if (window.WasmPlayback) { cb(null); return; }
+    var ua = navigator.userAgent, apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    window.AppState = { platform: apple ? 'ios' : /Android/.test(ua) ? 'android' : /VIDAA|Hisense/i.test(ua) ? 'vidaa' : 'desktop', transcodingFullOnOff: true };
+    if (apple) window.AppState.applePlatform = 'apple';
+    window.tsLog = function () { };
+    window.getAuthHeaders = function () { return {}; };
+    window.tsWorkerUrl = function (name) {
+      return URL.createObjectURL(new Blob(['importScripts(' + JSON.stringify(WASM_BASE + name) + ');'], { type: 'application/javascript' }));
+    };
+    var s = document.createElement('script');
+    s.src = WASM_BASE + 'wasm-playback.js';
+    s.onload = function () { cb(window.WasmPlayback ? null : 'модуль повреждён'); };
+    s.onerror = function () { s.parentNode.removeChild(s); cb('не удалось скачать модуль с cash94.github.io — проверьте интернет'); };
+    document.head.appendChild(s);
+  }
+
+  // why — почему браузер не справился сам; пусто — так выбрал зритель
+  function plWasm(why, at) {
+    var me = pl, v = $('pl-video');
+    if (window.WasmPlayback) WasmPlayback.detach();
+    pl.mode = 'wasm'; pl.start = at; pl.waitFrom = Date.now(); pl.why = why;
+    v.removeAttribute('src');
+    v.load();
+    loadWasm(function (err) {
+      if (pl !== me || me.mode !== 'wasm') return;
+      if (err) { plGiveUp(err); return; }
+      v.crossOrigin = 'anonymous';   // без него Chrome не примет дорожки субтитров модуля
+      WasmPlayback.attach(v, me.url, {
+        audio: me.audio, time: at, size: +me.f.length || 0,
+        onInfo: function (m) { if (pl === me) { me.tracks = plTracks(m); if ($('pl-menu').className === 'pl-menu on') plMenu(true); } },
+        onError: function (code, msg) { if (pl === me) plGiveUp(code === 'ts' ? 'MPEG-TS в браузере не разобрать' : msg || code); }
+      });
+    });
+  }
+
+  // WASM не смог. Если без него была хотя бы картинка — возвращаемся к ней
+  function plGiveUp(msg) {
+    if (pl.silent) {
+      pl.silent = false; pl.checked = true;
+      toast('Звук этого файла браузер не играет: ' + msg, true);
+      plNative($('pl-video').currentTime || pl.start);
+      return;
+    }
+    pl.mode = 'error'; pl.want = false;
+    $('pl-text').textContent = (pl.why ? pl.why + ', а WASM-плеер не справился: ' : 'Не удалось воспроизвести: ') + msg + '. Можно открыть файл во внешнем плеере.';
+    $('pl-mid').className = 'pl-mid on err';
+    plWake();
+  }
+
+  function plTracks(info) {
+    var out = { audio: [], subs: [] }, list = info.streams || [];
+    for (var i = 0; i < list.length; i++) {
+      var x = list[i], to = x.type === 'audio' ? out.audio : x.type === 'subtitle' ? out.subs : null;
+      if (!to) continue;
+      var lang = x.lang && x.lang !== 'und' ? String(x.lang).toUpperCase() : '', ch = { 1: '1.0', 2: '2.0', 6: '5.1', 8: '7.1' }[x.channels] || '';
+      var name = [x.title, lang].filter(Boolean).join(' · ') || 'Дорожка ' + (to.length + 1);
+      to.push({ name: name, note: String(x.codec || '').toUpperCase() + (ch ? ' ' + ch : ''), off: x.type === 'subtitle' && !x.text });
+    }
+    return out;
+  }
+
+  // Дорожки файла, который играет сам браузер: он их не показывает, поэтому
+  // заголовок читает тот же воркер, до показа дело не доходит
+  function plProbe() {
+    var me = pl, timer;
+    if (pl.prober || pl.tracks) return;
+    function end(tracks) {
+      clearTimeout(timer);
+      if (me.prober) { me.prober.terminate(); me.prober = null; }
+      if (pl !== me) return;
+      me.tracks = me.tracks || tracks || { audio: [], subs: [], failed: true };
+      if ($('pl-menu').className === 'pl-menu on') plMenu(true);
+    }
+    loadWasm(function (err) {
+      if (pl !== me || me.tracks || me.prober) return;
+      if (err) { end(null); return; }
+      me.prober = new Worker(window.tsWorkerUrl('wasm-audio-worker.js'));
+      timer = setTimeout(end, 30000);
+      me.prober.onmessage = function (ev) { if (ev.data.type === 'info') end(plTracks(ev.data)); else if (ev.data.type === 'error') end(null); };
+      me.prober.onerror = function () { end(null); };
+      me.prober.postMessage({ type: 'open', url: me.url, base: WASM_BASE + 'wasm-audio', audio: 0, time: 0, encode: 'aac', lowMem: true, dspOff: true, auth: '',
+        native: { dts: 'dts', dca: 'dts', truehd: 'mlpa', mlp: 'mlpa', ac3: 'ac-3', eac3: 'ec-3', flac: 'flac', opus: 'opus' } });
+    });
+  }
+
+  function plMenu(on) {
+    var m = $('pl-menu'), html = '';
+    m.className = on ? 'pl-menu on' : 'pl-menu';
+    $('pl-tracks').classList[on ? 'add' : 'remove']('on');
+    if (!on) return;
+    var tr = pl.tracks;
+    if (!tr) { m.innerHTML = '<p>Читаю дорожки файла…</p>'; plProbe(); return; }
+    if (tr.failed) { pl.tracks = null; m.innerHTML = '<p>Дорожки прочитать не удалось.</p>'; return; }
+    function row(kind, i, name, note, sel, off) {
+      return '<button type="button" data-' + kind + '="' + i + '" class="' + (sel ? 'on' : '') + '"' + (off ? ' disabled' : '') + '><span>' + esc(name) + (note ? ' <span class="muted">' + esc(note) + '</span>' : '') + '</span></button>';
+    }
+    html = '<h3>Звук</h3>' + (tr.audio.length ? '' : '<p>В файле нет звука.</p>');
+    for (var i = 0; i < tr.audio.length; i++) html += row('audio', i, tr.audio[i].name, tr.audio[i].note, i === pl.audio);
+    html += '<h3>Субтитры</h3>' + row('subs', -1, 'Выключены', '', pl.sub < 0);
+    for (var j = 0; j < tr.subs.length; j++) html += row('subs', j, tr.subs[j].name, tr.subs[j].note + (tr.subs[j].off ? ', картинками' : ''), j === pl.sub, tr.subs[j].off);
+    m.innerHTML = html;
+  }
+  $('pl-menu').onclick = function (ev) {
+    var el = up(ev.target, 'data-audio', this) || up(ev.target, 'data-subs', this), v = $('pl-video');
+    if (!el || !pl || el.disabled) return;
+    var a = el.getAttribute('data-audio');
+    if (a != null) {
+      if (+a === pl.audio) return;
+      pl.audio = +a;
+      if (pl.mode === 'wasm') { pl.waitFrom = Date.now(); WasmPlayback.switchAudio(pl.audio); } else plWasm('', v.currentTime);
+    } else {
+      pl.sub = +el.getAttribute('data-subs');
+      // Встроенные субтитры достаёт только WASM: сам браузер их не отдаёт
+      if (pl.sub >= 0 && pl.mode !== 'wasm') plWasm('', v.currentTime);
+      plSubs();
+    }
+    plMenu(true);
+  };
+
+  // Реплики рисуем сами: у ::cue размер и место у каждого браузера свои, и панель их закрывает
+  function plSubs() {
+    var box = $('pl-subs'), list = $('pl-video').textTracks, html = document.createElement('div'), tr;
+    for (var i = 0; i < list.length; i++) {
+      var mode = pl && pl.mode === 'wasm' && i === pl.sub ? 'hidden' : 'disabled';
+      if (list[i].mode !== mode) list[i].mode = mode;
+      if (mode === 'hidden') tr = list[i];
+    }
+    for (var j = 0; tr && tr.activeCues && j < tr.activeCues.length; j++) {
+      var line = document.createElement('div');
+      line.appendChild(tr.activeCues[j].getCueAsHTML());
+      html.appendChild(line);
+    }
+    if (box.innerHTML !== html.innerHTML) box.innerHTML = html.innerHTML;
+  }
+
+  // ---------- позиция ----------
+  function plSave() {
+    var v = $('pl-video'), d = v.duration, at = v.currentTime;
+    if (!pl || !(d > 0) || !isFinite(d) || !v.readyState) return;
+    var all = stored('ms_positions') || {}, key = pl.t.hash + ':' + pl.f.id;
+    delete all[key];
+    if (at > 30 && at < d * 0.95) all[key] = [Math.floor(at), Math.floor(d)];
+    var keys = Object.keys(all);
+    while (keys.length > 200) delete all[keys.shift()];
+    stored('ms_positions', all);
+    pl.saved = Date.now();
+  }
+
+  // ---------- панель ----------
+  function plWake() {
+    clearTimeout(plIdle);
+    $('pl').classList.remove('idle');
+    plIdle = setTimeout(function () {
+      if (pl && pl.mode !== 'error' && pl.want && !plDrag && $('pl-menu').className === 'pl-menu') $('pl').classList.add('idle');
+    }, 3000);
+  }
+  function plRange(el, p, b) { el.style.setProperty('--p', p + '%'); el.style.setProperty('--b', Math.max(p, b) + '%'); }
+
+  function plPaint() {
+    var v = $('pl-video'), d = isFinite(v.duration) ? v.duration || 0 : 0, at = v.readyState ? v.currentTime : pl ? pl.start : 0, b = 0;
+    if (!pl) return;
+    for (var i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= at + 0.5) b = Math.max(b, v.buffered.end(i));
+    if (!plDrag) { $('pl-seek').value = d ? at * 1000 / d : 0; $('pl-cur').textContent = clock(at); }
+    plRange($('pl-seek'), $('pl-seek').value / 10, pct(b, d));
+    $('pl-dur').textContent = clock(d);
+    setHtml('pl-play', icon(pl.want ? 'pause' : 'play'));
+    $('pl-play').setAttribute('aria-label', pl.want ? 'Пауза' : 'Воспроизвести');
+    var mute = v.muted || !v.volume;
+    setHtml('pl-mute', icon(mute ? 'mute' : 'vol'));
+    $('pl-vol').value = v.muted ? 0 : v.volume;
+    plRange($('pl-vol'), $('pl-vol').value * 100, 0);
+    if (pl.mode === 'error') return;
+    // Ждём данные: сразу не показываем, чтобы не мигало на перемотке
+    var wait = (v.readyState < 3 || v.seeking) && !v.ended;
+    if (!wait) pl.waitFrom = 0; else if (!pl.waitFrom) pl.waitFrom = Date.now();
+    var on = wait && Date.now() - pl.waitFrom > 400, t = on && torrentBy(pl.t.hash), text = '';
+    if (t && isActive(t)) text = (t.stat === 1 ? 'Метаданные' : t.download_speed > 0 ? speed(t.download_speed) : 'Подключаюсь') + ' · пиров ' + (t.active_peers || 0);
+    if (on && pl.mode === 'wasm' && !pl.tracks) text = 'Подключаю WASM-плеер…' + (text ? '\n' + text : '');
+    if (on) $('pl-text').textContent = text;
+    $('pl-mid').className = on ? 'pl-mid on' : 'pl-mid';
+  }
+
+  function plSeek(to) {
+    var v = $('pl-video');
+    if (!pl || !v.duration) return;
+    v.currentTime = Math.max(0, Math.min(v.duration - 1, to));
+    plWake();
+    plPaint();
+  }
+  function plToggle() {
+    if (!pl || pl.mode === 'error') return;
+    if (pl.want) { pl.want = false; $('pl-video').pause(); } else plPlay();
+    plWake();
+    plPaint();
+  }
+  function plStep(d) {
+    if (pl && pl.files[pl.at + d]) plStart(pl.t, pl.files, pl.at + d, { audio: pl.audio, sub: pl.sub, wasm: pl.mode === 'wasm' });
+  }
+  function plVolume(value) {
+    var v = $('pl-video');
+    v.muted = false;
+    v.volume = Math.max(0, Math.min(1, value));
+    stored('ms_volume', v.volume);
+    plWake();
+    plPaint();
+  }
+  function plFull() {
+    var box = $('pl'), v = $('pl-video'), now = document.fullscreenElement || document.webkitFullscreenElement;
+    if (now) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else if (box.requestFullscreen || box.webkitRequestFullscreen) (box.requestFullscreen || box.webkitRequestFullscreen).call(box);
+    else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();   // iPhone: во весь экран умеет только само видео
+  }
+
+  (function () {
+    var v = $('pl-video'), box = $('pl');
+    v.addEventListener('loadedmetadata', function () {
+      if (!pl || pl.mode !== 'native') return;
+      if (pl.start > 0) v.currentTime = pl.start;
+      if (!v.videoWidth) plWasm('Браузер не показывает видео этого файла', pl.start);
+    });
+    v.addEventListener('canplay', function () { if (pl && pl.want && v.paused) plPlay(); });
+    v.addEventListener('error', function () {
+      if (pl && pl.mode === 'native' && v.getAttribute('src')) plWasm('Браузер не открыл этот файл', v.currentTime || pl.start);
+    });
+    v.addEventListener('timeupdate', function () {
+      if (!pl) return;
+      if (pl.mode === 'native' && !pl.checked && !v.seeking) {
+        if (pl.playFrom === undefined || v.currentTime < pl.playFrom) pl.playFrom = v.currentTime;
+        if (v.currentTime - pl.playFrom >= AUDIO_CHECK) {
+          pl.checked = true;
+          if (!plHasAudio(v)) { pl.silent = true; plWasm('Браузер не играет звук этого файла', pl.playFrom); return; }
+        }
+      }
+      if (Date.now() - pl.saved > 5000) plSave();
+    });
+    v.addEventListener('seeking', function () { if (pl) pl.playFrom = undefined; });
+    // Пауза не нашей кнопкой: наушники, клавиша на клавиатуре, полный экран iPhone
+    v.addEventListener('pause', function () { if (pl && !v.ended && !v.seeking && v.readyState > 2) { pl.want = false; plWake(); plPaint(); } });
+    v.addEventListener('playing', function () { if (pl) { pl.want = true; plWake(); plPaint(); } });
+    v.addEventListener('ended', function () {
+      if (!pl) return;
+      plSave();
+      if (pl.files[pl.at + 1]) plStep(1); else { pl.want = false; plWake(); plPaint(); }
+    });
+    setInterval(function () { if (pl) { plPaint(); plSubs(); } }, 250);
+
+    box.addEventListener('pointerdown', function (ev) { plTouch = ev.pointerType === 'touch'; });
+    box.addEventListener('pointermove', function (ev) { if (ev.pointerType !== 'touch') plWake(); });
+    v.onclick = function () {
+      if ($('pl-menu').className === 'pl-menu on') plMenu(false);
+      else if (!plTouch) plToggle();
+      else if (box.classList.contains('idle')) plWake();
+      else if (pl && pl.want) { clearTimeout(plIdle); box.classList.add('idle'); }
+    };
+    v.ondblclick = function () { if (!plTouch) plFull(); };
+    // После мыши фокус — на окне, иначе пробел снова нажмёт последнюю кнопку
+    box.addEventListener('click', function (ev) { if (pl && ev.detail && up(ev.target, 'type', box)) { plWake(); box.focus(); } });
+    $('pl-play').onclick = plToggle;
+    $('pl-back').onclick = function () { plSeek(v.currentTime - 10); };
+    $('pl-fwd').onclick = function () { plSeek(v.currentTime + 10); };
+    $('pl-prev').onclick = function () { plStep(-1); };
+    $('pl-next').onclick = function () { plStep(1); };
+    $('pl-mute').onclick = function () { v.muted = !v.muted; plPaint(); };
+    $('pl-vol').oninput = function () { plVolume(+this.value); };
+    $('pl-full').onclick = plFull;
+    $('pl-tracks').onclick = function () { if (pl) { plMenu($('pl-menu').className === 'pl-menu'); plWake(); } };
+    $('pl-retry').onclick = function () { if (pl) plStart(pl.t, pl.files, pl.at, { audio: pl.audio, sub: pl.sub }); };
+    $('pl-seek').oninput = function () { plDrag = true; $('pl-cur').textContent = clock(this.value * (v.duration || 0) / 1000); plWake(); plPaint(); };
+    $('pl-seek').onchange = function () { plDrag = false; plSeek(this.value * (v.duration || 0) / 1000); };
+
+    box.addEventListener('keydown', function (ev) {
+      var k = ev.key, code = ev.code, used = true;
+      if (!pl || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+      if (k === 'Escape' && $('pl-menu').className === 'pl-menu on') plMenu(false);
+      else if ((k === ' ' || k === 'Enter') && /^(BUTTON|A)$/.test(ev.target.tagName)) return;   // нажмётся сама кнопка
+      else if (k === ' ' || code === 'KeyK') plToggle();
+      else if (k === 'ArrowLeft') plSeek(v.currentTime - 10);
+      else if (k === 'ArrowRight') plSeek(v.currentTime + 10);
+      else if (k === 'ArrowUp') plVolume(v.volume + 0.1);
+      else if (k === 'ArrowDown') plVolume(v.volume - 0.1);
+      else if (code === 'KeyF') plFull();
+      else if (code === 'KeyM') { v.muted = !v.muted; plPaint(); }
+      else if (k === 'Home') plSeek(0);
+      else { if (k === 'Tab') plWake(); used = false; }
+      if (used) { ev.preventDefault(); ev.stopPropagation(); }
+    });
+    onModalClose['pl-modal'] = function () {
+      if (document.fullscreenElement || document.webkitFullscreenElement) plFull();
+      plStop();
+    };
+    window.addEventListener('pagehide', plSave);
+  })();
+
 
   // ==================== окно «Добавить торрент» ====================
   var addType = '', addTitleTouched = false;

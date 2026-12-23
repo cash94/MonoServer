@@ -97,7 +97,7 @@
 - **/version:** engine «rqbit 9.1.0», runtime «Rust»; gc_mb = память кэша, gc_count — нули.
 - **Нет:** веб-сидов из magnet (rqbit их не качает), сохранённых пиров (SavedPeers),
   повторных анонсов при нехватке пиров (Boost), uTP поверх общего с DHT сокета,
-  BEP 55 (holepunch), своего PEX — у rqbit свои PEX и uTP.
+  своих PEX, uTP и пробивки NAT (BEP 55) — всё это в rqbit (ветка monoserver).
 - **База пользователей — monoserver.json на всех платформах** (как на Tizen), не LiteDB.
   monoserver.db при первом запуске переносится и остаётся на месте (откат на 1.0.x возможен).
 - **/api/setup/code** (код первого входа странице приложения) — при

@@ -19,6 +19,7 @@ mod net;
 mod poster;
 mod settings;
 mod trackers;
+mod views;
 
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -33,6 +33,10 @@ const INFO_TIMEOUT_MS: i64 = 60000;
 const PRELOAD_STALL: Duration = Duration::from_secs(180);
 const SCAN_EVERY: Duration = Duration::from_secs(600);
 const TRAFFIC_STEP: i64 = 4 << 20;
+/// Просмотр по байтам: столько отдано подряд (или 1 % файла) — смотрят, а не читают заголовок
+const VIEW_RUN: i64 = 8 << 20;
+/// Следующий запрос плеера, начатый не дальше отсюда, — продолжение того же чтения
+const VIEW_GAP: i64 = 2 << 20;
 
 static INDEX_HTML: &str = include_str!("../../service/web/index.html");
 static LOGIN_HTML: &str = include_str!("../../service/web/login.html");
@@ -73,6 +77,8 @@ pub struct Http {
     /// Что не запустилось при старте — в /version «problem»
     problems: Mutex<Option<String>>,
     scans: Mutex<HashMap<String, ScanStat>>,
+    /// Что читают подряд: «зритель|хэш|файл» → (начало, конец)
+    runs: Mutex<HashMap<String, (i64, i64)>>,
     /// Отдавать код первого входа странице приложения на этом устройстве (Tizen)
     local_setup_code: bool,
 }
@@ -171,6 +177,7 @@ impl Http {
             temp: Mutex::new(HashMap::new()),
             problems: Mutex::new(None),
             scans: Mutex::new(HashMap::new()),
+            runs: Mutex::new(HashMap::new()),
             local_setup_code,
         })
     }
@@ -364,6 +371,7 @@ impl Http {
         let body = req.body_text();
         let polling = matches!(path, "/echo" | "/version" | "/log" | "/cache" | "" | "/favicon.ico")
             || (path.starts_with("/api/") && req.method == Method::GET)
+            || (path == "/viewed" && !body.contains("\"rem\""))
             || (path == "/torrents" && (body.contains("\"list\"") || body.contains("\"get\"")));
         if file || (polling && ms < 1000) {
             return;
@@ -491,7 +499,7 @@ impl Http {
             "/torrents" => self.torrents(req, c).await?,
             "/cache" => self.cache(req, c)?,
             "/settings" => self.settings_route(req, c)?,
-            "/viewed" => self.json(req, "[]".into()),
+            "/viewed" => self.viewed(req, c)?,
             "/shutdown" => self.text(req, 200, ""),
             _ if path == "/stream" || path.starts_with("/stream/") => self.stream_route(req, c).await?,
             _ if path.starts_with("/play/") => self.play(req, path, c).await?,
@@ -758,6 +766,74 @@ impl Http {
             }
             _ => self.text(req, 400, format!("unknown action: {}", action)),
         })
+    }
+
+    // ==================== отметки просмотра ====================
+
+    /// Чьи отметки. Как list_owner, но поток без входа там, где вход нужен
+    /// (stream_no_auth), — неизвестно чей: не отмечаем никому
+    fn views_owner(c: &Caller) -> Option<String> {
+        if c.user.is_none() && !c.anonymous && !c.admin() {
+            return None;
+        }
+        Self::list_owner(c)
+    }
+
+    // Как у TorrServer: {action: list|set|rem, hash, file_index}; list без hash — все,
+    // rem с file_index −1 — весь торрент. Своё: set с time и duration — место в файле, с
+    fn viewed(&self, req: &Req, c: &Caller) -> Result<Response<Body>, HttpError> {
+        let o = Self::body(req)?;
+        let Some(owner) = Self::views_owner(c) else { return Ok(self.json(req, "[]".into())) };
+        let hash = json::get_str(&o, "hash").unwrap_or_default().trim().to_lowercase();
+        let file = json::get_num(&o, "file_index").unwrap_or(-1);
+        let action = json::get_str(&o, "action").unwrap_or_default();
+        if matches!(action.as_str(), "set" | "rem") && !(hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit())) {
+            return Ok(self.text(req, 400, "wrong hash"));
+        }
+        Ok(match action.as_str() {
+            "set" => {
+                if file < 0 {
+                    return Ok(self.text(req, 400, "wrong file_index"));
+                }
+                let secs = |k: &str| o.get(k).and_then(|v| v.as_f64()).filter(|v| v.is_finite() && *v >= 0.0);
+                let size = self.engine.file_by_id(&hash, file).map(|f| f.length).unwrap_or(0);
+                let now = log::unix_now();
+                self.accounts.views(&owner, |v| match (secs("time"), secs("duration").filter(|d| *d > 0.0)) {
+                    (Some(time), Some(duration)) => v.progress(&hash, file, time, duration, size, now),
+                    _ => v.finish(&hash, file, size, now),
+                });
+                self.text(req, 200, "")
+            }
+            "rem" => {
+                self.accounts.views(&owner, |v| v.remove(&hash, file));
+                self.text(req, 200, "")
+            }
+            _ => {
+                let mut w = W::new();
+                self.accounts.views(&owner, |v| v.write(&mut w, &hash));
+                self.json(req, w.done())
+            }
+        })
+    }
+
+    /// Отдан кусок файла [from, to). Подряд набралось достаточно — это просмотр:
+    /// заголовок и индекс в конце файла плеер читает понемногу
+    fn note_bytes(&self, v: &Viewing, from: i64, to: i64) {
+        let start = {
+            let mut g = self.runs.lock();
+            if g.len() > 256 {
+                g.clear();
+            }
+            let run = g.entry(v.key.clone()).or_insert((from, from));
+            if from < run.0 || from > run.1 + VIEW_GAP || from < run.1 - VIEW_GAP {
+                run.0 = from;
+            }
+            run.1 = to;
+            run.0
+        };
+        if to - start >= VIEW_RUN.max(v.size / 100) {
+            self.accounts.views(&v.owner, |x| x.bytes(&v.hash, v.file, to, v.size, log::unix_now()));
+        }
     }
 
     fn cache(&self, req: &Req, c: &Caller) -> Result<Response<Body>, HttpError> {
@@ -1112,6 +1188,14 @@ impl Http {
             remote: c.remote.clone(),
             ip: c.ip.clone(),
             block_ver: self.blocklist.version(),
+            // nomark — веб-плеер: место присылает сам, а читает далеко вперёд
+            viewing: Self::views_owner(c).filter(|_| mime.starts_with("video/") && !req.has("nomark")).map(|owner| Viewing {
+                key: format!("{}|{}|{}", c.viewer(), hash, f.id),
+                owner,
+                hash: hash.to_string(),
+                file: f.id,
+                size: total,
+            }),
         };
         let stream = futures::stream::unfold((guard, length, avi), |(mut g, left, avi)| async move {
             // −1 — оборвано: дальше не читаем и «до конца» не считаем
@@ -1146,6 +1230,7 @@ impl Http {
                     // Трафик — порциями: в статистике виден и идущий просмотр
                     if g.sent - g.counted >= TRAFFIC_STEP {
                         g.http.accounts.add_http(g.login.as_deref(), g.remote.as_deref(), g.sent - g.counted);
+                        g.note_view();
                         g.counted = g.sent;
                     }
                     let left = left - n as i64;
@@ -1213,9 +1298,25 @@ struct Served {
     remote: Option<String>,
     ip: String,
     block_ver: u64,
+    viewing: Option<Viewing>,
+}
+
+/// Чей это просмотр и какого файла — для отметок по байтам
+struct Viewing {
+    key: String,
+    owner: String,
+    hash: String,
+    file: i64,
+    size: i64,
 }
 
 impl Served {
+    /// Отданное с прошлого раза — в отметки просмотра
+    fn note_view(&self) {
+        if let Some(v) = self.viewing.as_ref().filter(|_| self.sent > self.counted) {
+            self.http.note_bytes(v, self.start + self.counted, self.start + self.sent);
+        }
+    }
     // Отдан до конца: читатель останется призраком (читает Drop)
     fn finish(&mut self) {
         self.done = true;
@@ -1227,6 +1328,7 @@ impl Drop for Served {
         self.http.engine.close_reader(&self.reader, if self.done { READER_LINGER_MS } else { 0 });
         self.http.streams.end(self.stream_id, self.done);
         self.http.accounts.add_http(self.login.as_deref(), self.remote.as_deref(), self.sent - self.counted);
+        self.note_view();
         self.http.log.add(&format!(
             "{}: файл {} — {}: отдано {} за {:.1} с, позиция {}",
             self.reader.hash,

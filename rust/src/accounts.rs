@@ -10,6 +10,7 @@
 use crate::json::{self, Obj, W};
 use crate::litedb;
 use crate::log::{self, Log};
+use crate::views::Views;
 use parking_lot::Mutex;
 use ring::rand::SecureRandom;
 use serde_json::Value;
@@ -89,6 +90,8 @@ pub struct User {
     pub token: String,
     pub stamp: i64,
     pub torrents: HashMap<String, UserTorrent>,
+    /// Остаются и без торрента в списке: добавят снова — отметки на месте
+    pub views: Views,
     pub traffic: Traffic,
 }
 
@@ -445,6 +448,7 @@ impl Accounts {
             token: random_hex(16),
             stamp: now,
             torrents: HashMap::new(),
+            views: Views::default(),
             traffic: Traffic::default(),
         }
     }
@@ -564,6 +568,7 @@ impl Accounts {
                 token: s(o, "token"),
                 stamp: n(o, "stamp"),
                 torrents: HashMap::new(),
+                views: Views::default(),
                 traffic: Traffic::default(),
             };
             for t in arr(o, "torrents") {
@@ -580,6 +585,9 @@ impl Accounts {
                 if !rec.hash.is_empty() {
                     u.torrents.insert(rec.hash.clone(), rec);
                 }
+            }
+            for v in arr(o, "viewed") {
+                u.views.read(v);
             }
             Self::read_traffic(&mut u.traffic, obj(o, "traffic"));
             st.add_loaded_user(u);
@@ -668,6 +676,7 @@ impl Accounts {
                 token: s(d, "token"),
                 stamp: n(d, "stamp"),
                 torrents: HashMap::new(),
+                views: Views::default(),
                 traffic: Traffic::default(),
             });
         }
@@ -770,6 +779,9 @@ impl Accounts {
                 w.end_arr().end_obj();
             }
             w.end_arr();
+            w.key("viewed");
+            u.views.write(&mut w, "");
+            u.views.dirty = false;
             w.key("traffic");
             Self::write_counter(&mut w, &mut u.traffic);
             w.end_obj();
@@ -834,7 +846,7 @@ impl Accounts {
         }
     }
 
-    /// Трафик — на диск раз в 15 с (и при остановке); раз в сутки — чистка старого
+    /// Трафик и отметки просмотра — на диск раз в 15 с (и при остановке); раз в сутки — чистка старого
     pub fn flush(&self) {
         {
             let mut st = self.st.lock();
@@ -842,7 +854,7 @@ impl Accounts {
                 || st.bt_down.dirty
                 || st.bt_up.dirty
                 || st.node_seen_dirty
-                || st.users.values().any(|u| u.traffic.dirty)
+                || st.users.values().any(|u| u.traffic.dirty || u.views.dirty)
                 || st.remote.values().any(|r| r.1.dirty);
             if traffic {
                 self.dirty.store(true, Ordering::Relaxed);
@@ -1258,6 +1270,11 @@ impl Accounts {
             self.changed();
         }
         had
+    }
+
+    /// Отметки просмотра пользователя
+    pub fn views<R>(&self, login: &str, f: impl FnOnce(&mut Views) -> R) -> Option<R> {
+        self.st.lock().user_mut(login).map(|u| f(&mut u.views))
     }
 
     /// Кто держит торрент в своём списке

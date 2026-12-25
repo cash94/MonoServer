@@ -2242,10 +2242,10 @@ impl Engine {
             let stats = e.handle.as_ref().map(|h| h.stats());
             let live = stats.as_ref().and_then(|s| s.live.as_ref());
             let (down, up) = live.map(|l| (l.download_speed.as_bytes() as f64, l.upload_speed.as_bytes() as f64)).unwrap_or((0.0, 0.0));
-            let (queued, connecting, active, seeders, seen) = live
+            let (queued, connecting, active, seeders, gone) = live
                 .map(|l| {
                     let p = &l.snapshot.peer_stats;
-                    (p.queued as i64, p.connecting as i64, p.live as i64, p.live_seeders as i64, p.seen as i64)
+                    (p.queued as i64, p.connecting as i64, p.live as i64, p.live_seeders as i64, p.dead as i64 + p.not_needed as i64)
                 })
                 .unwrap_or((0, 0, 0, 0, 0));
             let (sent, received) = live.map(|l| (l.snapshot.uploaded_bytes as i64, l.snapshot.fetched_bytes as i64)).unwrap_or((0, 0));
@@ -2254,7 +2254,7 @@ impl Engine {
                 .pi("preload_size", buffer_size)
                 .pf("download_speed", down)
                 .pf("upload_speed", up)
-                .pi("total_peers", seen.max(queued + connecting + active)) // как у TorrServer: все известные адреса
+                .pi("total_peers", queued + connecting + active + gone) // как у TorrServer: все известные адреса; не seen — тот только растёт
                 .pi("pending_peers", queued)
                 .pi("active_peers", active)
                 .pi("connected_seeders", seeders)

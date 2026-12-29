@@ -44,8 +44,8 @@ Samsung Tizen 2.4–3.0 — исключение: свой машинный ко
 
 | Платформа | Минимум | Файл | Установка |
 |---|---|---|---|
-| Samsung, Tizen 6.0 и новее (ТВ 2021+) | Tizen 6.0 | `MonoServer-Tizen6.wgt` | [Samsung](docs/install/samsung-tizen.md) |
-| Samsung, Tizen 4.0–5.5 (ТВ 2018–2020) | Tizen 4.0 | `MonoServer-Tizen.wgt` | [Samsung](docs/install/samsung-tizen.md) |
+| Samsung, Tizen 6.0 и новее (ТВ 2021+) | Tizen 6.0 | `MonoServer-Tizen6+.wgt` | [Samsung](docs/install/samsung-tizen.md) |
+| Samsung, Tizen 4.0–5.5 (ТВ 2018–2020) | Tizen 4.0 | `MonoServer-Tizen4-5.5.wgt` | [Samsung](docs/install/samsung-tizen.md) |
 | Samsung, Tizen 2.4–3.0 (ТВ 2016–2017), пробная | Tizen 2.4 | `MonoServer-Tizen2.4-3.wgt` | [Samsung](docs/install/samsung-tizen.md#tizen-2430) |
 | LG webOS (ТВ 2018+) | webOS 4.0 | `MonoServer-webOS.ipk` | [LG](docs/install/lg-webos.md) |
 | Hisense VIDAA | VIDAA 9.5 | магазин VidaApp (`MonoServer-VIDAA.ipk`) | [Hisense](docs/install/hisense-vidaa.md) |
@@ -76,7 +76,7 @@ Android на x86, процессоры MIPS.
 ## Сборка
 
 Rust-сервер — `rust/` в ветке [`rust`](https://github.com/cash94/MonoServer/tree/rust). Все платформы собирает CI (`.github/workflows/build.yml`) по тегу
-`v*`: тег `v2.0.17` → релиз с файлами из таблицы выше.
+`v*`: тег `v2.0.20` → релиз с файлами из таблицы выше.
 
 ```
 python rust/tools/build.py --linux --windows --tizen-so --android   # сервер под все цели

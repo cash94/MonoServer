@@ -69,11 +69,11 @@
       (имена архивов прежние + linux-arm, linux-musl-arm), Windows x64/arm64 (`windows-gnu`/`gnullvm`),
       Android arm64-v8a/armeabi-v7a (NDK; программа в jniLibs как libmonoserver.so — вместо Mono
       из Termux), libmonoserver.so для Tizen (armv7 soft-float, glibc 2.17)
-- [x] Tizen 6+ — `MonoServer-Tizen6.wgt` (`tizen/`, `tools/build-tizen.py`, гибрид как у
+- [x] Tizen 6+ — `MonoServer-Tizen6+.wgt` (`tizen/`, `tools/build-tizen.py`, гибрид как у
       C#-версии): .NET-служба грузит libmonoserver.so dlopen'ом (`src/ffi.rs`), не вышло —
       запускает статическую программу armv7 дочерним процессом. **На ТВ 6+ не проверено.**
       Tizen 5.5 не даёт ни dlopen файла, ни exec — для него теперь Tizen45 (ниже).
-- [x] Tizen 4.0–5.5 — `MonoServer-Tizen45.tpk` / `.wgt` (`tizen40/`, `tools/build-tizen40.py`):
+- [x] Tizen 4.0–5.5 — `MonoServer-Tizen4-5.5.tpk` / `.wgt` (`tizen40/`, `tools/build-tizen40.py`):
       та же Rust-служба, `libmonoserver.so` в анонимной памяти — memfd_create (syscall 385) +
       dlopen(`/proc/self/fd/N`), запасной путь — свой ELF-загрузчик + `tlshelper.c` вместо
       `__tls_get_addr` (блок TLS на поток через pthread_key). exec.bin/fork не нужны.
@@ -103,8 +103,8 @@
 - **/api/setup/code** (код первого входа странице приложения) — при
   `MONOSERVER_LOCAL_SETUP_CODE=1` в окружении, как сборка для Tizen.
 - **Нет:** RequestGuard (заплатка MonoTorrent), предела в 64 соединения, сторожа нити приёма.
-- **Tizen — три варианта:** 6+ — Rust (MonoServer-Tizen6.wgt); 4.0–5.5 — та же Rust-служба
-  в анонимной памяти (MonoServer-Tizen45.tpk / .wgt); C# 1.0.x (MonoServer-Tizen.wgt) —
+- **Tizen — три варианта:** 6+ — Rust (MonoServer-Tizen6+.wgt); 4.0–5.5 — та же Rust-служба
+  в анонимной памяти (MonoServer-Tizen4-5.5.tpk / .wgt); C# 1.0.x (MonoServer-Tizen.wgt) —
   откат и старые сборки. Package TorrServr1 и appid `online.torrstream.torrserver` одни
   и те же — ставятся поверх друг друга.
 - **Заголовки** — в виде Title-Case (hyper): `X-Monoserver`, `Transfermode.dlna.org`;

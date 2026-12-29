@@ -1831,11 +1831,13 @@ details[open] summary svg.i { transform: rotate(90deg); }
   }
 
   // ==================== плеер ====================
-  // Сначала файл играет сам браузер. Не открыл, не показал картинку или не
-  // декодировал звук (AC3, DTS в MKV) — подключается WASM-плеер TorrStream:
-  // он лежит на GitHub и скачивается только в этот момент
+  // Что умеет браузер, известно с открытия страницы (caps), что в файле — из его
+  // заголовка (plHead): чего браузер не умеет, сразу играет WASM-плеер TorrStream — он
+  // лежит на GitHub и скачивается только в этот момент. Остальное играет сам браузер, а
+  // если всё же не открыл, не показал картинку или не декодировал звук — тоже WASM
   var WASM_BASE = 'https://cash94.github.io/msx/js/';
   var AUDIO_CHECK = 1;   // секунд показа, после которых ясно, декодируется ли звук
+  var HEAD_WAIT = 15000, HEAD_MAX = 16 * 1048576;   // сколько ждать заголовок файла, мс, и сколько его читать
   var pl = null;         // открытый файл, null — плеер закрыт
   var plIdle = null, plDrag = false, plTouch = false;
 
@@ -1863,6 +1865,157 @@ details[open] summary svg.i { transform: rotate(90deg); }
     plStart(t, files, at, {});
   }
 
+  // ---------- что умеет браузер ----------
+  const caps = (() => {
+    const v = document.createElement('video'), ua = navigator.userAgent;
+    // Chrome играет MKV, но на вопрос о нём отвечает «нет»
+    const chromium = /Chrome\//.test(ua);
+    const can = (type) => { try { return !!v.canPlayType(type); } catch (e) { return false; } };
+    const files = { mkv: chromium || can('video/x-matroska') || can('video/matroska'), webm: can('video/webm'),
+      avi: can('video/x-msvideo') || can('video/avi'), wmv: can('video/x-ms-wmv'), flv: can('video/x-flv') };
+    // Safari запускает видео только прямо по нажатию: ждать заголовок MP4 нельзя, да и HEVC с Dolby он играет сам
+    return { can, files, safari: /Safari\//.test(ua) && !chromium };
+  })();
+
+  // Кодек дорожки → [как назвать зрителю, тип для canPlayType]; '' — браузеры не умеют никогда,
+  // кодека здесь нет — не знаем, пусть пробует сам
+  const MKV_CODECS = {
+    'V_MPEG4/ISO/AVC': (p) => ['H.264', 'video/mp4; codecs="' + avcCodec(p) + '"'],
+    'V_MPEGH/ISO/HEVC': (p) => ['HEVC', 'video/mp4; codecs="' + hevcCodec(p) + '"'],
+    V_AV1: ['AV1', 'video/mp4; codecs="av01.0.08M.08"'], V_VP8: ['VP8', 'video/webm; codecs="vp8"'], V_VP9: ['VP9', 'video/webm; codecs="vp9"'],
+    'V_MPEG4/ISO/ASP': ['MPEG-4', ''], 'V_MPEG4/ISO/SP': ['MPEG-4', ''], 'V_MS/VFW/FOURCC': ['старый AVI-кодек', ''], V_MPEG2: ['MPEG-2', ''], V_MPEG1: ['MPEG-1', ''],
+    A_AC3: ['AC3', 'audio/mp4; codecs="ac-3"'], A_EAC3: ['E-AC3', 'audio/mp4; codecs="ec-3"'], A_DTS: ['DTS', 'audio/mp4; codecs="dtsc"'], A_TRUEHD: ['TrueHD', 'audio/mp4; codecs="mlpa"'],
+    A_AAC: ['AAC', 'audio/mp4; codecs="mp4a.40.2"'], A_FLAC: ['FLAC', 'audio/flac'], A_OPUS: ['Opus', 'audio/webm; codecs="opus"'], A_VORBIS: ['Vorbis', 'audio/webm; codecs="vorbis"'],
+    'A_MPEG/L3': ['MP3', 'audio/mpeg'], 'A_MPEG/L2': ['MP2', '']
+  };
+  const MP4_CODECS = {
+    avc1: (p) => ['H.264', 'video/mp4; codecs="' + avcCodec(p) + '"'], hvc1: (p) => ['HEVC', 'video/mp4; codecs="' + hevcCodec(p) + '"'],
+    av01: MKV_CODECS.V_AV1, vp09: MKV_CODECS.V_VP9, mp4v: ['MPEG-4', ''],
+    'ac-3': MKV_CODECS.A_AC3, 'ec-3': MKV_CODECS.A_EAC3, dtsc: MKV_CODECS.A_DTS, dtse: MKV_CODECS.A_DTS, dtsh: MKV_CODECS.A_DTS, dtsl: MKV_CODECS.A_DTS,
+    mlpa: MKV_CODECS.A_TRUEHD, fLaC: MKV_CODECS.A_FLAC, Opus: MKV_CODECS.A_OPUS, '.mp3': MKV_CODECS['A_MPEG/L3']
+  };
+  MP4_CODECS.avc3 = MP4_CODECS.avc1;
+  MP4_CODECS.hev1 = MP4_CODECS.dvh1 = MP4_CODECS.dvhe = MP4_CODECS.hvc1;
+  const hex2 = (n) => ('0' + n.toString(16)).slice(-2).toUpperCase();
+  // p — avcC / hvcC файла: профиль и уровень именно этого видео
+  function avcCodec(p) { return p && p.length > 3 ? 'avc1.' + hex2(p[1]) + hex2(p[2]) + hex2(p[3]) : 'avc1.640028'; }
+  function hevcCodec(p) {
+    if (!p || p.length < 13) return 'hvc1.1.6.L120.90';
+    let flags = 0, tail = '';
+    for (let i = 0; i < 32; i++) if (p[2 + (i >> 3)] & (0x80 >> (i & 7))) flags = (flags | (1 << i)) >>> 0;
+    for (let i = 11; i > 5; i--) if (p[i] || tail) tail = '.' + p[i].toString(16).toUpperCase() + tail;
+    return 'hvc1.' + ['', 'A', 'B', 'C'][p[1] >> 6] + (p[1] & 31) + '.' + flags.toString(16).toUpperCase() + '.' + (p[1] & 32 ? 'H' : 'L') + p[12] + tail;
+  }
+  const latin = (b, from, to) => String.fromCharCode(...b.subarray(from, to));
+
+  // Разбор начала файла. Ответ: {video, audio} — первые дорожки, {more: n} — нужно n байт от
+  // начала, {at: n} — заголовок лежит с байта n; null — не разобрали
+  function mkvHead(b) {
+    // Число EBML: у ID маркер длины остаётся, у размера — нет
+    const vint = (at, id) => {
+      const len = Math.clz32(b[at]) - 23;
+      if (len > 8) return null;
+      let n = id ? b[at] : b[at] & (0xFF >> len);
+      for (let i = 1; i < len; i++) n = n * 256 + b[at + i];
+      return { n, len, open: !id && n === Math.pow(2, 7 * len) - 1 };
+    };
+    const each = (from, to, fn) => {
+      while (from < to) {
+        if (from + 12 > b.length && b.length < to) return { more: from + 65536 };
+        const id = vint(from, true), size = id && vint(from + id.len, false);
+        if (!size) return null;
+        const at = from + id.len + size.len, r = fn(id.n, at, size.open ? Infinity : at + size.n);
+        if (r !== undefined) return r;
+        from = at + size.n;
+      }
+      return null;
+    };
+    const tracks = (from, to) => {
+      const out = {};
+      each(from, to, (id, at, end) => {
+        if (id !== 0xAE) return;
+        let type = 0, codec = '', priv = null;
+        each(at, end, (i, a, e) => { if (i === 0x83) type = b[a]; else if (i === 0x86) codec = latin(b, a, e).replace(/\0+$/, ''); else if (i === 0x63A2) priv = b.subarray(a, e); });
+        const kind = type === 1 ? 'video' : type === 2 ? 'audio' : '';
+        if (kind && !out[kind]) out[kind] = { codec: codec.indexOf('A_AAC') === 0 ? 'A_AAC' : codec.indexOf('A_DTS') === 0 ? 'A_DTS' : codec, priv, map: MKV_CODECS };
+      });
+      return out;
+    };
+    return each(0, Infinity, (id, at, end) => {
+      if (id !== 0x18538067) return;
+      return each(at, end, (i, a, e) => {
+        if (i === 0x1654AE6B) return e > b.length ? { more: e } : tracks(a, e);
+        if (i === 0x1F43B675) return null;   // пошли кадры, а дорожек не было
+      });
+    });
+  }
+  function mp4Head(b, start) {
+    const u32 = (at) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
+    for (let at = 0; ;) {
+      if (at + 16 > b.length) return { more: at + 65536 };
+      let size = u32(at);
+      const type = latin(b, at + 4, at + 8);
+      if (size === 1) size = u32(at + 8) * 4294967296 + u32(at + 12);
+      if (size < 8) return null;
+      if (type === 'mdat') return start ? null : { at: at + size };   // заголовок в конце файла
+      if (type === 'moov') {
+        if (at + size > b.length) return { more: at + size };
+        const out = {};
+        for (let i = at + 8; i < at + size - 20; i++) {
+          if (b[i] !== 0x73 || latin(b, i, i + 4) !== 'stsd') continue;
+          const codec = latin(b, i + 16, i + 20), end = i + 12 + u32(i + 12);
+          let priv = null;
+          for (let k = i + 20; k < end - 4 && !priv; k++) if ((b[k] === 0x61 || b[k] === 0x68) && /^(avcC|hvcC)$/.test(latin(b, k, k + 4))) priv = b.subarray(k + 4, end);
+          const kind = /^(avc|hvc|hev|dvh|av01|vp0|mp4v|encv)/.test(codec) ? 'video' : /^(mp4a|ac-3|ec-3|dts|mlpa|fLaC|Opus|\.mp3)/.test(codec) ? 'audio' : '';
+          if (kind && !out[kind]) out[kind] = { codec, priv, map: MP4_CODECS };
+        }
+        return out;
+      }
+      at += size;
+    }
+  }
+
+  // Первые дорожки файла по его заголовку. Читаем ровно столько, сколько нужно разбору
+  async function plHead(url, ext, signal) {
+    const parse = ext === 'mkv' || ext === 'webm' ? mkvHead : mp4Head;
+    let start = 0, want = 65536;
+    for (let tries = 0; tries < 6; tries++) {
+      const res = await fetch(url, { headers: { Range: 'bytes=' + start + '-' + (start + want - 1) }, signal });
+      if (res.status !== 206) { if (res.body) res.body.cancel(); return null; }
+      const b = new Uint8Array(await res.arrayBuffer()), r = parse(b, start);
+      if (!r || r.video || r.audio) return r;
+      if (r.at) { start = r.at; want = 65536; } else if (r.more > b.length && r.more <= HEAD_MAX && b.length >= want) want = r.more; else return null;
+    }
+    return null;
+  }
+
+  // Чего из файла браузер не умеет: {why, silent} — silent: картинку он показал бы, но без звука
+  function plMissing(head) {
+    for (const kind of ['video', 'audio']) {
+      const x = head[kind];
+      let c = x && x.map[x.codec];
+      if (typeof c === 'function') c = c(x.priv);
+      if (c && !(c[1] && caps.can(c[1]))) return { why: 'Браузер не играет ' + (kind === 'audio' ? 'звук ' : 'видео ') + c[0], silent: kind === 'audio' };
+    }
+    return null;
+  }
+
+  // Кто будет играть: браузер сам или WASM — решаем до показа. Не узнали за HEAD_WAIT — пробует браузер
+  async function plChoose(at) {
+    const me = pl, ext = (/\.([a-z0-9]+)$/i.exec(me.f.path) || ['', ''])[1].toLowerCase();
+    let miss = caps.files[ext] === false && !wasmMissing() ? { why: 'Браузер не открывает .' + ext } : null;
+    if (!miss && /^(mkv|webm|mp4|m4v|mov)$/.test(ext) && !caps.safari && !wasmMissing()) {
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), HEAD_WAIT);
+      me.reading = stop;
+      try { miss = plMissing(await plHead(me.url, ext, stop.signal) || {}); } catch (e) { /* не прочитали — пусть пробует браузер */ }
+      clearTimeout(timer);
+    }
+    if (pl !== me || me.mode) return;
+    if (!miss) { plNative(at); return; }
+    me.silent = !!miss.silent;
+    plWasm(miss.why, at);
+  }
+
   // keep — с чем шёл прошлый файл раздачи: у серий те же дорожки и те же кодеки
   function plStart(t, files, at, keep) {
     var f = files[at], menu = plMenuOn;
@@ -1881,7 +2034,7 @@ details[open] summary svg.i { transform: rotate(90deg); }
     $('pl-list').style.display = files.length > 1 ? '' : 'none';
     if (menu === 'list') plList(); else plMenu(false);
     plWake();
-    if (keep.wasm) plWasm('', pl.start); else plNative(pl.start);
+    if (keep.wasm) plWasm('', pl.start); else plChoose(pl.start);
     plPaint();
   }
 
@@ -1890,6 +2043,7 @@ details[open] summary svg.i { transform: rotate(90deg); }
     if (!pl) return;
     plSave();
     if (pl.prober) pl.prober.terminate();
+    if (pl.reading) pl.reading.abort();
     pl = null;
     if (window.WasmPlayback) WasmPlayback.detach();
     v.removeAttribute('src');

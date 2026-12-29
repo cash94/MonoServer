@@ -1768,7 +1768,7 @@ dependencies = [
 
 [[package]]
 name = "monoserver"
-version = "2.0.19"
+version = "2.0.20"
 dependencies = [
  "anyhow",
  "bytes",

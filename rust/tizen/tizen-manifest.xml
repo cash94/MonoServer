@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  MonoServer 2.0 (Rust) для Samsung Tizen 6+ — служба гибрида MonoServer-Tizen6.wgt
+  MonoServer 2.0 (Rust) для Samsung Tizen 6+ — служба гибрида MonoServer-Tizen6+.wgt
   (rust/tools/build-tizen.py; package при сборке заменяется на package страницы).
   Стартует вместе с телевизором (on-boot, launch_on_event), API TorrServer MatriX на
   :8099. Тот же appid, что у службы 1.0.x, — TorrStream находит её как прежде.

@@ -1,7 +1,7 @@
 """
-MonoServer-Tizen.tpk/.wgt — MonoServer 2.0 (Rust, rqbit) для Samsung Tizen 4.0–5.5.
+MonoServer-Tizen4-5.5.tpk/.wgt — MonoServer 2.0 (Rust, rqbit) для Samsung Tizen 4.0–5.5.
 
-Отличие от MonoServer-Tizen6.wgt только в том, как служба получает .so: на
+Отличие от MonoServer-Tizen6+.wgt только в том, как служба получает .so: на
 Tizen 4/5 UEP запрещает исполнять файл из пакета, поэтому rust/tizen40 грузит
 libmonoserver.so в анонимную память (memfd+dlopen, запасной путь — свой
 ELF-загрузчик). Страница app/ в TPK не входит; --wgt собирает прежний гибрид
@@ -12,7 +12,7 @@ ELF-загрузчик). Страница app/ в TPK не входит; --wgt �
 --so       libmonoserver.so armv7 soft-float (rust/tools/build.py --tizen-so)
 --helper   готовый libtlshelper.so; без него собирается zig cc из tlshelper.c
 --zig      путь к zig (по умолчанию из PATH) — для tlshelper.c
---wgt      ещё MonoServer-Tizen.wgt: страница запуска + эта же служба
+--wgt      ещё MonoServer-Tizen4-5.5.wgt: страница запуска + эта же служба
 --diagnostic  пакет с журналом этапов, сохраняющимся после аварии native-кода
 --no-native-tls  требовать .so без PT_TLS и TLS-релокаций, не добавлять tlshelper
 Нужен .NET SDK 8+ (Tizen.NET.Sdk уже в проекте).
@@ -34,7 +34,7 @@ sys.dont_write_bytecode = True  # import tools/build.py не должен ост
 RUST = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(RUST)
 PROJECT = os.path.join(RUST, 'tizen40')
-BASE = 'MonoServer-Tizen'  # вместо C#-пакета 1.0.x/2.0.x (tools/build.py), имя то же ради постоянных ссылок
+BASE = 'MonoServer-Tizen4-5.5'  # до 2.0.19 — MonoServer-Tizen
 
 # Типы релокаций ARM, которые понимает rust/tizen40/ElfLoader.cs. Если сборка
 # Rust начнёт генерировать другие (TPOFF32, IRELATIVE, ...), запасной путь
@@ -177,7 +177,7 @@ def main():
     ap.add_argument('--version', help='версия x.y.z (по умолчанию из rust/Cargo.toml)')
     ap.add_argument('--out', default=os.path.join(ROOT, 'dist'))
     ap.add_argument('--work', help='рабочий каталог (по умолчанию временный)')
-    ap.add_argument('--wgt', action='store_true', help='ещё MonoServer-Tizen.wgt (страница + служба)')
+    ap.add_argument('--wgt', action='store_true', help='ещё MonoServer-Tizen4-5.5.wgt (страница + служба)')
     ap.add_argument('--diagnostic', action='store_true', help='диагностический пакет с сохранением последнего шага загрузки')
     ap.add_argument('--no-native-tls', action='store_true', help='требовать ELF без нативного TLS; пакет без libtlshelper.so')
     args = ap.parse_args()

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   MonoServer 2.0 (Rust/rqbit) для Samsung Tizen 4.0–5.5 — служба
-  MonoServer-Tizen45.tpk (rust/tools/build-tizen40.py). У Tizen 6+ служба та же,
-  но в MonoServer-Tizen6.wgt. Порт и appid прежние (online.torrstream.torrserver),
+  MonoServer-Tizen4-5.5.tpk (rust/tools/build-tizen40.py). У Tizen 6+ служба та же,
+  но в MonoServer-Tizen6+.wgt. Порт и appid прежние (online.torrstream.torrserver),
   package — TorrServr1, как у WGT 1.0.x, поэтому пакет ставится поверх старого,
   а TorrStream и страница MonoServer находят службу как раньше.
   privilege exec.bin/fork/process.* здесь НЕТ: служба не запускает программы,

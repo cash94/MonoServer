@@ -4,8 +4,8 @@
 
 | Телевизор | Tizen | Файл |
 |---|---|---|
-| 2021 и новее (в модели буква A, B, C, D… — например UE55**A**U7100) | 6.0 и новее | `MonoServer-Tizen6.wgt` |
-| 2018–2020 (буква N, R, T — например UE55**R**U7470) | 4.0–5.5 | `MonoServer-Tizen.wgt` |
+| 2021 и новее (в модели буква A, B, C, D… — например UE55**A**U7100) | 6.0 и новее | `MonoServer-Tizen6+.wgt` |
+| 2018–2020 (буква N, R, T — например UE55**R**U7470) | 4.0–5.5 | `MonoServer-Tizen4-5.5.wgt` |
 | 2016–2017 (буква K, M — например UE55**M**U6450) | 2.4–3.0 | `MonoServer-Tizen2.4-3.wgt`, пробная сборка |
 | 2015 и старше | 2.3 и ниже | не поддерживается |
 
@@ -47,8 +47,8 @@ DUID телевизора. Apps2Samsung делает это сам.
 
 ```
 sdb connect <IP телевизора>
-tizen package -t wgt -s <профиль> -- MonoServer-Tizen.wgt
-tizen install -n MonoServer-Tizen.wgt -t <устройство>
+tizen package -t wgt -s <профиль> -- MonoServer-Tizen4-5.5.wgt
+tizen install -n MonoServer-Tizen4-5.5.wgt -t <устройство>
 ```
 
 ## Первый запуск

@@ -25,9 +25,11 @@ use std::sync::Arc;
 
 const API_VERSION: &str = "1";
 const CLEAR_COOKIE: &str = "ms_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+const SIGNED_OUT: &str = "ms_out=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000";
+const SIGNED_IN: &str = "ms_out=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
 
-fn session_cookie(token: &str, expires: i64) -> (&'static str, String) {
-    ("Set-Cookie", format!("ms_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}", token, expires - log::unix_now()))
+fn session_cookies(token: &str, expires: i64) -> [(&'static str, String); 2] {
+    [("Set-Cookie", format!("ms_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}", token, expires - log::unix_now())), ("Set-Cookie", SIGNED_IN.into())]
 }
 
 /// Строки из массива key (или пустой список)
@@ -54,7 +56,7 @@ impl Http {
             "/api/login" => return self.login(req, c),
             "/api/logout" => {
                 self.accounts.end_session(auth::cookie(&req.headers, "ms_session"));
-                return Ok(self.json_code(req, 200, "{\"ok\":true}".into(), &[("Set-Cookie", CLEAR_COOKIE.into())]));
+                return Ok(self.json_code(req, 200, "{\"ok\":true}".into(), &[("Set-Cookie", CLEAR_COOKIE.into()), ("Set-Cookie", SIGNED_OUT.into())]));
             }
             "/api/setup" => return self.setup(req, c),
             "/api/setup/code" => return Ok(self.setup_code_for_app(req)),
@@ -178,7 +180,7 @@ impl Http {
         if u.admin {
             let (token, expires) = self.accounts.new_session(&u.login, &c.ip);
             w.ps("session", &token);
-            extra.push(session_cookie(&token, expires));
+            extra.extend(session_cookies(&token, expires));
             self.log.add(&format!("вход: {}, {}", u.login, c.ip));
         }
         Ok(self.json_code(req, 200, w.end_obj().done(), &extra))
@@ -212,7 +214,7 @@ impl Http {
             return Ok(self.api_error(req, 400, err));
         }
         let (token, expires) = self.accounts.new_session(accounts::ADMIN, &c.ip);
-        Ok(self.json_code(req, 200, "{\"ok\":true}".into(), &[session_cookie(&token, expires)]))
+        Ok(self.json_code(req, 200, "{\"ok\":true}".into(), &session_cookies(&token, expires)))
     }
 
     /// Код первого входа — странице приложения на этом же устройстве (Tizen: журнал
@@ -278,7 +280,7 @@ impl Http {
                 let own = c.user.as_ref().is_some_and(|u| u.login.eq_ignore_ascii_case(&login));
                 if err.is_none() && json::get_str(&o, "password").is_some_and(|p| !p.is_empty()) && own && !c.local {
                     let (token, expires) = self.accounts.new_session(&c.user.as_ref().unwrap().login, &c.ip);
-                    return Ok(self.json_code(req, 200, "{\"ok\":true}".into(), &[session_cookie(&token, expires)]));
+                    return Ok(self.json_code(req, 200, "{\"ok\":true}".into(), &session_cookies(&token, expires)));
                 }
                 err
             }

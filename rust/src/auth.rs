@@ -13,6 +13,9 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// Метка «вышел из веб-интерфейса» в этом браузере
+pub const SIGNED_OUT_COOKIE: &str = "ms_out";
+
 const MAX_FAILS: i32 = 10;
 const FAIL_WINDOW: Duration = Duration::from_secs(600);
 const BASIC_CACHE: Duration = Duration::from_secs(600);
@@ -29,6 +32,8 @@ pub struct Caller {
     pub anonymous: bool,
     /// Веб-интерфейс из домашней сети без входа
     pub lan_admin: bool,
+    /// Basic, запомненный браузером, где нажали «Выйти» (cookie ms_out), — до нового входа не admin
+    pub signed_out: bool,
     pub ip: String,
     pub error: Option<String>,
     pub error_code: u16,
@@ -36,7 +41,7 @@ pub struct Caller {
 
 impl Caller {
     pub fn admin(&self) -> bool {
-        self.local || self.lan_admin || self.user.as_ref().is_some_and(|u| u.admin)
+        self.local || self.lan_admin || (!self.signed_out && self.user.as_ref().is_some_and(|u| u.admin))
     }
     pub fn login(&self) -> Option<&str> {
         self.user.as_ref().map(|u| u.login.as_str())
@@ -251,6 +256,10 @@ impl Auth {
         if let Some(s) = cookie(h, "ms_session").filter(|s| !s.is_empty()) {
             u = self.accounts.by_session(s);
         }
+        // После «Выйти» обновление страницы пускало обратно: из домашней сети — без входа,
+        // снаружи — по Basic, который запомнил браузер. Действующая сессия важнее метки, а пока
+        // пароль admin не задан, выходить некуда
+        let out = u.is_none() && cookie(h, SIGNED_OUT_COOKIE).is_some_and(|v| v == "1") && !self.accounts.needs_setup();
         let low = auth.to_ascii_lowercase();
         if u.is_none() && low.starts_with("bearer ") {
             tried = true;
@@ -264,6 +273,7 @@ impl Auth {
                 return c;
             }
             u = self.from_basic(auth, &c.ip);
+            c.signed_out = out;
         }
         if u.is_none() {
             if let Some(t) = q("token").filter(|t| !t.is_empty()) {
@@ -299,7 +309,7 @@ impl Auth {
         }
         c.anonymous = open;
         // Веб-интерфейс из домашней сети — сразу admin, но только со своей страницы
-        c.lan_admin = lan && !tried && own_page(h);
+        c.lan_admin = lan && !tried && !out && own_page(h);
         c
     }
 }

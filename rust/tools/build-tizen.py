@@ -1,5 +1,5 @@
 """
-MonoServer-Tizen6.wgt — MonoServer 2.0 (Rust) для Samsung Tizen 6+: тот же гибрид,
+MonoServer-Tizen6+.wgt — MonoServer 2.0 (Rust) для Samsung Tizen 6+: тот же гибрид,
 что MonoServer-Tizen.wgt (страница app/ + .NET-служба, tools/build.py), только служба —
 обвязка rust/tizen/ вокруг Rust-сервера:
 
@@ -9,7 +9,7 @@ MonoServer-Tizen6.wgt — MonoServer 2.0 (Rust) для Samsung Tizen 6+: тот 
         процесс службы; кладётся в lib/ и res/ — какой каталог даст загрузить, решает ТВ;
 --exe — статическая программа armv7 (сборка linux-musl-arm): запасной путь, если
         библиотека не загрузится, — служба запускает её дочерним процессом.
-Tizen ниже 6 ни то, ни другое не исполняет — для них MonoServer-Tizen.wgt (C#).
+Tizen ниже 6 ни то, ни другое не исполняет — для них MonoServer-Tizen4-5.5.wgt.
 Нужен .NET SDK 8+.
 """
 import argparse, importlib.util, os, re, shutil, tempfile
@@ -39,7 +39,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     work = tempfile.mkdtemp()
     try:
-        wgt.build_wgt(version, args.out, work, service=os.path.join(RUST, 'tizen'), prepare=prepare, base='MonoServer-Tizen6')
+        wgt.build_wgt(version, args.out, work, service=os.path.join(RUST, 'tizen'), prepare=prepare, base='MonoServer-Tizen6+')
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

@@ -304,6 +304,8 @@ pub struct Engine {
     settings: RwLock<Settings>,
     st: Mutex<HashMap<String, Entry>>,
     session: OnceLock<Arc<Session>>,
+    /// Порт пиров на деле: при занятом — не тот, что в настройках
+    peers_port: OnceLock<u16>,
     factory: CacheFactory,
     trackers: OnceLock<Arc<TrackerList>>,
     clock: Instant,
@@ -478,6 +480,7 @@ impl Engine {
             settings: RwLock::new(settings),
             st,
             session: OnceLock::new(),
+            peers_port: OnceLock::new(),
             trackers: OnceLock::new(),
             clock,
             reader_seq: AtomicI64::new(0),
@@ -521,12 +524,17 @@ impl Engine {
         std::fs::create_dir_all(&self.meta_dir)?;
         let mut s = Settings::load(&self.settings_path);
         if s.peers_listen_port == 0 {
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
-            s.peers_listen_port = 20000 + (nanos % 40000) as i64;
+            s.peers_listen_port = free_peers_port() as i64;
         }
         self.factory.set_capacity(s.cache_size as u64);
         *self.settings.write() = s.clone();
         self.save_settings();
+        // Занятый порт не должен оставлять сервер без торрентов: в настройках он остаётся
+        if port_busy(s.peers_listen_port as u16) {
+            let port = free_peers_port();
+            self.log.add(&format!("порт пиров {} занят, до перезапуска — {}", s.peers_listen_port, port));
+            s.peers_listen_port = port as i64;
+        }
         self.load_db();
         let trackers = TrackerList::new(self.data_dir.join("trackers_best_ip.txt"), &self.log);
         if s.retrackers_mode == 1 {
@@ -542,6 +550,7 @@ impl Engine {
             ip6 = false;
         }
         let port = s.peers_listen_port as u16;
+        let _ = self.peers_port.set(port);
         let listen_addr: SocketAddr = if ip6 { (std::net::Ipv6Addr::UNSPECIFIED, port).into() } else { ([0, 0, 0, 0], port).into() };
         let mut opts = SessionOptions {
             persistence: None,
@@ -2549,7 +2558,7 @@ impl Engine {
             .ps("runtime", "Rust")
             .ps("arch", std::env::consts::ARCH)
             .pi("port", http_port as i64)
-            .pi("peers_port", s.peers_listen_port)
+            .pi("peers_port", self.peers_port.get().map_or(s.peers_listen_port, |p| *p as i64))
             .ps("public", &public);
         w.key("lan_ips").arr();
         for ip in &lan {
@@ -2591,6 +2600,24 @@ impl Engine {
         let open: Vec<String> = self.st.lock().values().filter(|e| e.open).map(|e| e.hash.clone()).collect();
         let _ = tokio::time::timeout(Duration::from_secs(5), futures::future::join_all(open.iter().map(|h| self.close(h, -1)))).await;
     }
+}
+
+/// Занят ли порт — по TCP или UDP, IPv4 или IPv6. Прочие ошибки (нет IPv6) не в счёт.
+fn port_busy(port: u16) -> bool {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpListener, UdpSocket};
+    let busy = |e: Option<std::io::Error>| e.is_some_and(|e| e.kind() == std::io::ErrorKind::AddrInUse);
+    [IpAddr::V6(Ipv6Addr::UNSPECIFIED), IpAddr::V4(Ipv4Addr::UNSPECIFIED)]
+        .into_iter()
+        .any(|ip| busy(TcpListener::bind((ip, port)).err()) || busy(UdpSocket::bind((ip, port)).err()))
+}
+
+/// Свободный порт для пиров, 20000–31999: выше система раздаёт порты исходящим соединениям
+/// (Linux — с 32768), и сохранённый порт мог бы оказаться занят при следующем запуске.
+fn free_peers_port() -> u16 {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
+    let first = nanos % 12000;
+    let port = |i: u32| 20000 + ((first + i) % 12000) as u16;
+    (0..100).map(port).find(|p| !port_busy(*p)).unwrap_or(port(0))
 }
 
 /// Трекеры для показа: без пути и параметров (там бывают ключи-пасскеи),
@@ -2639,4 +2666,24 @@ fn short_tracker_error(e: &str) -> String {
     }
     let tail = e.rsplit(": ").next().unwrap_or(e);
     tail.chars().take(80).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{free_peers_port, port_busy};
+
+    #[test]
+    fn a_taken_port_is_seen_over_tcp_and_udp() {
+        let tcp = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        assert!(port_busy(tcp.local_addr().unwrap().port()));
+        let udp = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        assert!(port_busy(udp.local_addr().unwrap().port()));
+    }
+
+    #[test]
+    fn the_chosen_port_is_free_and_below_the_ephemeral_range() {
+        let port = free_peers_port();
+        assert!((20000..32000).contains(&port));
+        assert!(!port_busy(port));
+    }
 }

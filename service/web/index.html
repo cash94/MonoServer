@@ -1246,9 +1246,9 @@ details[open] summary svg.i { transform: rotate(90deg); }
 
   // Меню действий: у кнопки, на телефоне — листом снизу
   var menuFrom = null, menuItems = [];
-  function openMenu(from, title, items) {
+  function openMenu(from, title, items, isName) {
     menuFrom = from; menuItems = items;
-    var html = '<div class="mt">' + esc(title) + '</div>';
+    var html = '<div class="mt"' + (isName ? ' translate="no"' : '') + '>' + esc(title) + '</div>';
     for (var i = 0; i < items.length; i++) {
       var it = items[i], cls = it.danger ? ' class="danger"' : '';
       html += it.href ? '<a role="menuitem" target="_blank" rel="noopener" data-mi="' + i + '" href="' + esc(it.href) + '"' + cls + '>' + icon(it.icon) + esc(it.label) + '</a>'
@@ -1448,8 +1448,7 @@ details[open] summary svg.i { transform: rotate(90deg); }
     var html = '<option value="">Все пользователи</option>';
     for (var k = 0; k < names.length; k++) html += '<option value="' + esc(names[k]) + '"' + (names[k] === listOwner ? ' selected' : '') + '>' + esc(names[k]) + '</option>';
     html += '<option value="-"' + (listOwner === '-' ? ' selected' : '') + '>Ни у кого в списке</option>';
-    var sel = $('list-owner');
-    if (sel.innerHTML !== html) sel.innerHTML = html;
+    setHtml('list-owner', html);
   }
   $('list-owner').onchange = function () { listOwner = this.value; renderTorrents(); };
 
@@ -1758,7 +1757,7 @@ details[open] summary svg.i { transform: rotate(90deg); }
       items.push({ label: 'Закрыть и освободить кэш', icon: 'stop', fn: function () { dropTorrent(t.hash); } });
     }
     items.push({ label: 'Удалить', icon: 'del', danger: true, fn: function () { removeTorrent(t.hash); } });
-    openMenu(from, titleOf(t), items);
+    openMenu(from, titleOf(t), items, true);
   }
   // Клики по карточкам и по окну торрента (у него data-hash на самом окне)
   function torrentClick(ev) {
@@ -2185,10 +2184,10 @@ details[open] summary svg.i { transform: rotate(90deg); }
   }
   // Серии раздачи: какая идёт, что досмотрено и где остановились
   function plList() {
-    var m = $('pl-menu'), html = '<h3>' + esc(titleOf(pl.t)) + '</h3>';
+    var m = $('pl-menu'), html = '<h3 translate="no">' + esc(titleOf(pl.t)) + '</h3>';
     for (var i = 0; i < pl.files.length; i++) {
       var f = pl.files[i], v = viewOf(pl.t, f), part = viewPart(v), ep = episodeName(f, pl.files), name = baseName(f.path);
-      html += '<button type="button" data-file="' + i + '"' + (i === pl.at ? ' class="on" aria-current="true"' : '') + '><span class="ep" title="' + esc(name) + '">' + esc(ep || name) + (ep ? '<small>' + esc(name) + '</small>' : '') + '</span>' +
+      html += '<button type="button" data-file="' + i + '"' + (i === pl.at ? ' class="on" aria-current="true"' : '') + '><span class="ep" title="' + esc(name) + '"' + (ep ? '' : ' translate="no"') + '>' + esc(ep || name) + (ep ? '<small translate="no">' + esc(name) + '</small>' : '') + '</span>' +
         '<span class="st"' + (viewText(v) ? ' title="' + esc(viewText(v)) + '"' : '') + '>' + (part ? Math.max(1, Math.round(part * 100)) + ' %' : v && v.done ? icon('check') : '') + '</span></button>';
     }
     m.innerHTML = html;
@@ -2652,17 +2651,17 @@ details[open] summary svg.i { transform: rotate(90deg); }
   var cacheHash = null, cacheData = null, cacheBusy = false, peersTick = 0, lastPeers = null;
 
   function fillCacheSelect() {
-    var sel = $('cache-hash'), active = [], html = '';
+    var active = [], html = '';
     for (var i = 0; i < torrents.length; i++) if (torrents[i].download_speed !== undefined) active.push(torrents[i]);
     if (!cacheHash && active.length) cacheHash = active[0].hash;
     var found = false;
     for (var j = 0; j < active.length; j++) {
       if (active[j].hash === cacheHash) found = true;
-      html += '<option value="' + esc(active[j].hash) + '"' + (active[j].hash === cacheHash ? ' selected' : '') + '>' + esc(titleOf(active[j])) + '</option>';
+      html += '<option value="' + esc(active[j].hash) + '"' + (active[j].hash === cacheHash ? ' selected' : '') + ' translate="no">' + esc(titleOf(active[j])) + '</option>';
     }
-    if (cacheHash && !found) html = '<option value="' + esc(cacheHash) + '" selected>' + esc(torrentBy(cacheHash) ? titleOf(torrentBy(cacheHash)) : cacheHash) + ' (закрыт)</option>' + html;
+    if (cacheHash && !found) html = '<option value="' + esc(cacheHash) + '" selected translate="no">' + esc(torrentBy(cacheHash) ? titleOf(torrentBy(cacheHash)) : cacheHash) + (document.documentElement.lang === 'uk' ? ' (закритий)' : ' (закрыт)') + '</option>' + html;
     if (!html) html = '<option value="">Нет открытых торрентов</option>';
-    if (sel.innerHTML !== html) sel.innerHTML = html;
+    setHtml('cache-hash', html);
   }
   $('cache-hash').onchange = function () { cacheHash = this.value || null; cacheReset(); showTab('cache', cacheHash); };
 
@@ -3608,7 +3607,7 @@ details[open] summary svg.i { transform: rotate(90deg); }
     var list = streams.streams, html = '', i, s;
     for (i = 0; i < list.length; i++) {
       s = list[i];
-      html += '<tr><td class="two brk"><b>' + esc(viewerName(s)) + '</b></td><td class="full brk">' + esc(s.title || s.hash) + '<small>' + esc(baseName(s.file)) + '</small></td>' +
+      html += '<tr><td class="two brk"><b>' + esc(viewerName(s)) + '</b></td><td class="full brk" translate="no">' + esc(s.title || s.hash) + '<small>' + esc(baseName(s.file)) + '</small></td>' +
         '<td class="full mono brk">' + esc(s.ip) + '</td><td class="num" data-l="Отдано"><span data-v="sent"></span></td><td class="num" data-l="Скорость"><span data-v="rate"></span></td>' +
         '<td class="num" data-l="Время"><span data-v="time"></span></td><td class="full end">' + blockButton(s.ip, s.login || s.who) + '</td></tr>';
     }
@@ -3939,19 +3938,40 @@ details[open] summary svg.i { transform: rotate(90deg); }
   };
   var foot = document.querySelector('.side-foot');
   if (foot) { btn.className = 'btn ghost small'; foot.appendChild(btn); }
+  // Телефон: бічної панелі немає — той самий перемикач у меню «Ещё»
+  var out = document.querySelector('#more-modal [data-logout]');
+  if (out) {
+    var item = document.createElement('button');
+    item.type = 'button';
+    item.innerHTML = '<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></svg>';
+    item.appendChild(document.createTextNode(btn.title));
+    item.setAttribute('translate', 'no');
+    item.onclick = btn.onclick;
+    out.parentNode.insertBefore(item, out);
+  }
   if (lang !== 'uk') return;
 
   var phrases = Object.keys(DICT).filter(function (k) { return k.length >= 5; })
     .sort(function (a, b) { return b.length - a.length; });
   function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-  var phraseRe = new RegExp(phrases.map(escRe).join('|'), 'g');
+  // Фраза — лише цілими словами: інакше «Закрытая» → «Закритийая», «процесс » → «процесз »
+  function wordRe(s) {
+    return (/^[А-Яа-яЁё]/.test(s) ? '(?<![А-Яа-яЁё])' : '') + escRe(s) + (/[А-Яа-яЁё]$/.test(s) ? '(?![А-Яа-яЁё])' : '');
+  }
+  // У лапках «…» — назви торрентів і файлів: лишаються як є, якщо це не частина фрази зі словника
+  var phraseRe = new RegExp(phrases.map(function (k) { return wordRe(k) + (/«$/.test(k) ? '[^»]*' : ''); }).join('|') + '|«[^»]*', 'g');
+  function phraseTr(m) {
+    if (DICT[m]) return DICT[m];
+    var i = m.indexOf('«') + 1;
+    return i > 1 && DICT[m.slice(0, i)] ? DICT[m.slice(0, i)] + m.slice(i) : m;
+  }
   // Короткі динамічні фрагменти («5 торрентів», «3 хв тому») — тільки на межах слів
   var frag = ['торрентов','торрента','торрент','файлов','файла','файл','зрителей','зрителя','зритель',
     'пользователей','пользователя','дней','дня','день','месяцев','кусков','куска','кусок',
     'адресов','адреса','адрес','пиров','сидов','мин назад','ч назад','сезоны','сезон'];
   var fragMap = {};
   frag.forEach(function (k) { if (DICT[k]) fragMap[k] = DICT[k]; });
-  var fragRe = new RegExp('(?<![А-Яа-яЁё])(' + Object.keys(fragMap).sort(function(a,b){return b.length-a.length;}).map(escRe).join('|') + ')(?![А-Яа-яЁё])', 'g');
+  var fragRe = new RegExp('«[^»]*|(?<![А-Яа-яЁё])(' + Object.keys(fragMap).sort(function(a,b){return b.length-a.length;}).map(escRe).join('|') + ')(?![А-Яа-яЁё])', 'g');
 
   // Журнал: повідомлення сервера російською — перекладаємо відомі шаблони,
   // назви торрентів/файлів, адреси й логіни не чіпаємо
@@ -3990,7 +4010,7 @@ details[open] summary svg.i { transform: rotate(90deg); }
     ['блокировка', 'блокування'], ['не пускаем, отказов', 'не пускаємо, відмов'],
     ['добавлено', 'додано'], ['не записать', 'не записати'], ['не прочитать', 'не прочитати'],
     ['заблокирован', 'заблоковано'], ['разблокирован', 'розблоковано'],
-    ['на связи', "на зв'язку"], ['недоступен', 'недоступний'], ['ошибка', 'помилка'],
+    ['на связи', "на зв'язку"], ['недоступен', 'недоступний'], ['с ошибками', 'з помилками'], ['ошибка', 'помилка'],
     ['найдено: трекеры', 'знайдено: трекери'], ['сеть', 'мережа'], ['входящие', 'вхідні'],
     ['с шифрованием', 'з шифруванням'], ['исходящих только с шифрованием', 'вихідних лише з шифруванням'],
     ['пиров: подключено', 'пірів: підключено'], ['подключаются', 'підключаються'],
@@ -4001,10 +4021,11 @@ details[open] summary svg.i { transform: rotate(90deg); }
     ['без метаданных', 'без метаданих'], ['последний номер', 'останній номер'],
     [' мин ', ' хв '], [' мин)', ' хв)'], [' с,', ' с,']
   ];
+  LOG.forEach(function (p) { p[2] = new RegExp(wordRe(p[0]), 'g'); });
   function logTr(s) {
     var out = s;
     for (var i = 0; i < LOG.length; i++) {
-      if (out.indexOf(LOG[i][0]) >= 0) out = out.split(LOG[i][0]).join(LOG[i][1]);
+      if (out.indexOf(LOG[i][0]) >= 0) out = out.replace(LOG[i][2], LOG[i][1]);
     }
     return out;
   }
@@ -4017,15 +4038,23 @@ details[open] summary svg.i { transform: rotate(90deg); }
     var out;
     if (DICT[t]) out = s.replace(t, DICT[t]);
     else {
-      out = s.replace(phraseRe, function (m) { return DICT[m] || m; });
+      out = s.replace(phraseRe, phraseTr);
       out = out.replace(fragRe, function (m) { return fragMap[m] || m; });
     }
     if (cache.size > 4000) cache.clear();
     cache.set(s, out);
     return out;
   }
+  // Підписи кнопок на картці торрента: перекладається лише дія, назва — ні
+  function trName(s) {
+    if (DICT[s]) return DICT[s];
+    var m = /^(Открыть|Выбрать|Действия:)( .+)$/.exec(s);
+    if (m && m[2].charAt(1) !== '«') return DICT[m[1]] + m[2];
+    m = /^(.+)(: подробнее)$/.exec(s);
+    return m ? m[1] + DICT[m[2]] : tr(s);
+  }
   // Не перекладаємо дані користувача: назви торрентів/файлів, журнал, код
-  var SKIP = 'script,style,code,pre,.ttitle,.fname,.pl-name,.rd-name,.sum-title,.mono';
+  var SKIP = 'script,style,code,pre,.ttitle,.fname,.pl-name,.rd-name,.sum-title,.mono,#dt-title,.ask-list,[translate="no"]';
   function skipped(el) { return !el || (el.closest && el.closest(SKIP)); }
   function walk(root) {
     if (!root) return;
@@ -4045,7 +4074,7 @@ details[open] summary svg.i { transform: rotate(90deg); }
       if (!el.getAttribute || skipped(el)) return;
       ['title','placeholder','aria-label','data-l'].forEach(function (a) {
         var v = el.getAttribute(a);
-        if (v) { var n = tr(v); if (n !== v) el.setAttribute(a, n); }
+        if (v) { var n = el.closest('article') ? trName(v) : tr(v); if (n !== v) el.setAttribute(a, n); }
       });
     });
   }

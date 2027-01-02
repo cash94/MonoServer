@@ -60,7 +60,10 @@ pub fn http_client() -> reqwest::ClientBuilder {
     #[cfg(feature = "tizen-webpki-roots")]
     let b = librqbit::http_client_builder();
     #[cfg(not(feature = "tizen-webpki-roots"))]
-    let b = reqwest::Client::builder();
+    let b = {
+        librqbit::install_crypto_provider();
+        reqwest::Client::builder()
+    };
     #[cfg(target_os = "android")]
     if let Some(certs) = std::env::var_os("SSL_CERT_FILE")
         .and_then(|p| std::fs::read(p).ok())

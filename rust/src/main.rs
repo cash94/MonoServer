@@ -9,7 +9,7 @@ fn main() {
     let port: u16 = args.get(1).and_then(|p| p.parse().ok()).unwrap_or(monoserver::DEFAULT_PORT);
     let data = args.get(2).map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("torrstream-torrserver"));
     let local_setup_code = std::env::var("MONOSERVER_LOCAL_SETUP_CODE").is_ok_and(|v| v == "1");
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("monoserver").build().expect("tokio");
+    let rt = monoserver::runtime().expect("tokio");
     let code = rt.block_on(monoserver::run(port, data, local_setup_code, stop()));
     std::process::exit(code);
 }

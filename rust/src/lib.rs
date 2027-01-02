@@ -27,6 +27,14 @@ use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 8099;
 
+/// Нити службы: две, сколько бы ни было ядер. Замер (25 пиров, 8 ядер): скорость и
+/// перемотка те же, что на восьми, а памяти после закрытия торрента вдвое меньше
+/// (17 МБ вместо 33) и процессора на гигабайт — на шестую часть меньше
+pub fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(2);
+    tokio::runtime::Builder::new_multi_thread().worker_threads(workers).enable_all().thread_name("monoserver").build()
+}
+
 /// Служба целиком до `stop`; код выхода (1 — порт занят)
 pub async fn run(port: u16, data: PathBuf, local_setup_code: bool, stop: impl std::future::Future<Output = ()>) -> i32 {
     run_with_trace(port, data, local_setup_code, stop, &ffi::StartupTrace::disabled()).await
@@ -150,12 +158,13 @@ async fn run_with_trace(port: u16, data: PathBuf, local_setup_code: bool,
 // glibc: буферы кусков (у раздач фильмов 4–16 МБ) — всегда через mmap. Иначе порог mmap
 // после первого освобождения сам растёт до размера куска, куски ложатся в арены, и после
 // закрытия торрента сотни МБ остаются свободными внутри арен (malloc_trim отдаёт не всё):
-// на VPS 220 МБ при занятых 3 МБ. Арен — не больше 4 (было 24 — по одной на нить)
+// на VPS 220 МБ при занятых 3 МБ. Арена — одна: нитей две, мешать друг другу им негде,
+// а свободное в каждой арене — память, которую не отдать
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn tune_malloc() {
     unsafe {
         libc::mallopt(libc::M_MMAP_THRESHOLD, 256 * 1024);
-        libc::mallopt(libc::M_ARENA_MAX, 4);
+        libc::mallopt(libc::M_ARENA_MAX, 1);
     }
 }
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]

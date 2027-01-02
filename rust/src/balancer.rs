@@ -195,7 +195,8 @@ pub struct Balancer {
     accounts: Arc<Accounts>,
     streams: Arc<Streams>,
     log: Log,
-    http: reqwest::Client,
+    /// Только когда есть кого спрашивать: у клиента свой список корневых сертификатов
+    http: std::sync::OnceLock<reqwest::Client>,
     st: Mutex<(HashMap<String, NodeState>, HashMap<String, (String, i64)>, i64)>,
     polling: AtomicBool,
     clock: Instant,
@@ -207,7 +208,7 @@ impl Balancer {
             accounts,
             streams,
             log,
-            http: crate::net::http_client().timeout(Duration::from_secs(4)).build().unwrap_or_default(),
+            http: Default::default(),
             st: Mutex::new((HashMap::new(), HashMap::new(), -60000)),
             polling: AtomicBool::new(false),
             clock: Instant::now(),
@@ -249,7 +250,8 @@ impl Balancer {
     async fn poll_node(&self, n: NodeConfig) {
         let started = self.now();
         let (mut error, mut version, mut viewers, mut count, mut users) = (None::<String>, String::new(), 0, 0, None::<Vec<(String, i64)>>);
-        match self.http.get(format!("{}/api/node/status", n.url)).header("X-MonoServer-Key", &n.key).send().await {
+        let http = self.http.get_or_init(|| crate::net::http_client().timeout(Duration::from_secs(4)).build().unwrap_or_default());
+        match http.get(format!("{}/api/node/status", n.url)).header("X-MonoServer-Key", &n.key).send().await {
             Ok(r) => {
                 let code = r.status().as_u16();
                 let body = r.text().await.unwrap_or_default();

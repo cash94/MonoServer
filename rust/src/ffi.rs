@@ -90,7 +90,7 @@ pub extern "C" fn monoserver_run(port: u16, data_dir: *const c_char, flags: u32)
     trace.mark(b"Rust: STOP lock ok; catch_unwind begin\n");
     let code = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         trace.mark(b"Rust: tokio runtime build begin\n");
-        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("monoserver").build().expect("tokio");
+        let rt = crate::runtime().expect("tokio");
         trace.mark(b"Rust: tokio runtime ok; block_on begin\n");
         let code = rt.block_on(crate::run_with_trace(port, data, flags & 1 != 0, async move {
             let _ = rx.await;

@@ -1,7 +1,7 @@
 // Кэш в памяти — как PieceStore (MemoryStorage.cs) у C#-версии: «Размер кэша» на
 // торрент, окно главного читателя и байты под позициями читателей не вытесняются
-// (hard), окна прочих — в последнюю очередь (soft), начало и конец смотрящегося файла
-// держатся отдельно от лимита (pinned).
+// (hard), окна прочих — в последнюю очередь (soft); начало и конец смотрящегося файла
+// (pinned) не вытесняются тоже, но место занимают в том же лимите: окно меньше на них.
 // Память занимают блоки по 256 КБ, а не целые куски: кусок бывает и 16, и 32 МБ, и
 // прочитанное его начало уходит, пока остальное ещё качается, а от последнего куска
 // окна в памяти только то, что в окно попало. Расход от размера куска не зависит.
@@ -26,9 +26,9 @@ const BLOCK: u32 = 256 * 1024;
 const CHUNK: u32 = 16 * 1024;
 const BLOCK_CHUNKS: u32 = BLOCK / CHUNK;
 /// Сколько свободных блоков держать наготове
-const POOL_MAX: u64 = 4 << 20;
+const POOL_MAX: u64 = 1 << 20;
 /// Вытесняем сразу с запасом — не по блоку на каждый пришедший
-const EVICT_SLACK: u64 = 1 << 20;
+pub const EVICT_SLACK: u64 = 1 << 20;
 
 /// Байты торрента [начало, конец)
 pub type Bytes = std::ops::Range<u64>;
@@ -160,7 +160,7 @@ impl PieceCache {
         g.soft = soft;
     }
 
-    /// Что держать отдельно от лимита (прежнее становится обычным)
+    /// Что держать, где бы ни стоял читатель (прежнее становится обычным)
     pub fn set_pinned(&self, ranges: Vec<Bytes>) {
         self.st.lock().pinned = ranges;
         self.wake.notify_one();
@@ -246,11 +246,31 @@ impl PieceCache {
     }
 
     fn excess(&self, g: &State) -> u64 {
-        // Закреплённое считать незачем, пока всё вместе в пределах
-        if g.closed || g.used <= g.capacity {
+        if g.closed {
             return 0;
         }
-        self.unpinned(g).saturating_sub(g.capacity)
+        g.used.saturating_sub(g.capacity)
+    }
+
+    /// Сколько памяти держат закреплённые блоки вне этих байтов
+    pub fn pinned_outside(&self, window: &Bytes) -> u64 {
+        let g = self.st.lock();
+        let mut sum = 0;
+        for (p, s) in &g.slots {
+            let start = *p as u64 * self.piece_len as u64;
+            // Целые куски мимо закреплённого — без перебора их блоков
+            if !overlaps(&g.pinned, &(start..start + self.piece_len as u64)) {
+                continue;
+            }
+            for (i, b) in s.blocks.iter().enumerate() {
+                let Some(b) = b else { continue };
+                let r = self.block_range(*p, i, b.size());
+                if overlaps(&g.pinned, &r) && !(r.start < window.end && window.start < r.end) {
+                    sum += b.size();
+                }
+            }
+        }
+        sum
     }
 
     /// Вытеснить сверх «Размера кэша»: сначала никому не нужное, самое давнее, затем

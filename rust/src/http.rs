@@ -69,7 +69,6 @@ pub struct Http {
     balancer: Arc<Balancer>,
     log: Log,
     port: u16,
-    noise: Bytes,
     preloads: Mutex<HashMap<String, (i64, i64, tokio::sync::watch::Receiver<Option<bool>>)>>,
     avi_patches: Mutex<HashMap<String, Vec<u64>>>,
     /// Открытые без «в базу» — чьи они, пока торрент открыт (хэш → ключи зрителей)
@@ -158,8 +157,6 @@ fn known_route(path: &str) -> bool {
 
 impl Http {
     pub fn new(engine: Arc<Engine>, accounts: Arc<Accounts>, port: u16, local_key: String, data_dir: &Path, local_setup_code: bool) -> Arc<Http> {
-        // Случайные байты, как у TorrServer: нули сжимает VPN или прокси по пути
-        let noise = accounts::random_bytes(1 << 20);
         let log = engine.log.clone();
         let streams = Arc::new(Streams::default());
         Arc::new(Http {
@@ -171,7 +168,6 @@ impl Http {
             accounts,
             engine,
             port,
-            noise: Bytes::from(noise),
             preloads: Mutex::new(HashMap::new()),
             avi_patches: Mutex::new(HashMap::new()),
             temp: Mutex::new(HashMap::new()),
@@ -875,7 +871,9 @@ impl Http {
         if req.head() {
             return self.response(req, 200, Some("application/octet-stream"), total, &[], empty());
         }
-        let noise = self.noise.clone();
+        // Случайные байты, как у TorrServer: нули сжимает VPN или прокси по пути. Только на
+        // время проверки: в покое этот мегабайт был десятой частью памяти службы
+        let noise = Bytes::from(accounts::random_bytes(1 << 20));
         let chunks = (total as usize).div_ceil(CHUNK_SIZE);
         let counter = Counted { accounts: self.accounts.clone(), login: c.login().map(String::from), remote: c.remote.clone(), sent: 0 };
         let stream = futures::stream::unfold((0usize, counter), move |(i, mut counter)| {

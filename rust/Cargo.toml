@@ -1,6 +1,6 @@
 [package]
 name = "monoserver"
-version = "2.0.22"
+version = "2.0.23"
 edition = "2021"
 description = "MonoServer: TorrServer MatriX API on rqbit, cache in memory"
 publish = false
@@ -32,14 +32,23 @@ futures = "0.3"
 parking_lot = "0.12"
 serde_json = { version = "1", features = ["preserve_order"] }
 anyhow = "1"
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 percent-encoding = "2"
 ring = "0.17"
 libc = "0.2"
 socket2 = "0.6"
 
 [profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 4
+# Под размер: на замере (25 пиров, 28 МиБ/с) процессора уходит столько же, сколько с 3,
+# а файл меньше на полтора мегабайта — и памяти в покое тоже
+opt-level = "s"
+# «fat» и одна единица: файл меньше, а в простое память — это в основном код программы
+lto = "fat"
+codegen-units = 1
 strip = true
+
+[profile.release.package.sha1]
+opt-level = 3
+
+[profile.release.package.ring]
+opt-level = 3

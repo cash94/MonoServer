@@ -2,7 +2,7 @@
 // как TorrEngine.cs у C#-версии (окно главного читателя, призраки 15 с,
 // закрытие по простою, база db.json, метаданные в cache/metadata)
 use crate::accounts::{TorrentRef, UserTorrent};
-use crate::cache::{Bytes, CacheFactory, PieceCache};
+use crate::cache::{Bytes, CacheFactory, PieceCache, EVICT_SLACK};
 use crate::file_order;
 use crate::json::{self, W};
 use crate::log::{self, Log};
@@ -50,6 +50,8 @@ const RETRACKERS: [&str; 8] = [
     "udp://exodus.desync.com:6969/announce",
     "udp://tracker.torrent.eu.org:451/announce",
 ];
+/// Сколько ждать запуска движка тому, кто пришёл раньше
+const START_WAIT: Duration = Duration::from_secs(10);
 
 const PRELOAD_KEEP_MS: i64 = 120000;
 // Замер старта: «буфер готов» — столько подряд от места первого запроса
@@ -63,7 +65,8 @@ const MAX_REQUESTS: usize = 500;
 // Делить между пирами все куски окна: целый кусок (до 32 МБ) у одного медленного
 // пира — место, на котором плеер потом встаёт
 const SPLIT_PIECES: usize = 4096;
-/// Начало и конец файла, которые держатся отдельно от «Размера кэша»
+/// Начало и конец файла, которые не вытесняются, пока файл смотрят: не больше столько и
+/// не больше 1/16 «Размера кэша» каждый — место они занимают в нём же
 const EDGE_BYTES: i64 = 8 << 20;
 /// Меньше окно вперёд не бывает, сколько бы зрителей его ни делило
 const MIN_AHEAD: i64 = 4 << 20;
@@ -71,8 +74,13 @@ const MIN_AHEAD: i64 = 4 << 20;
 const WINDOW_STEP: i64 = 1 << 20;
 /// Столько после перемотки старый запрос того же клиента считается брошенным
 const STILL_READING_MS: i64 = 3000;
-const TRIM_DELAY_MS: i64 = 10000;
-const LATE_TRIM_DELAY_MS: i64 = 120000;
+/// Сколько адресов помнить у закрытого торрента и у скольких торрентов — в памяти
+const GOOD_PEERS: usize = 30;
+const GOOD_PEERS_TORRENTS: usize = 20;
+const TRIM_DELAY_MS: i64 = 1000;
+/// От запуска: сеть поднята, разобранные настройки и сертификаты больше не нужны
+const START_TRIM_DELAY_MS: i64 = 2000;
+const LATE_TRIM_DELAY_MS: i64 = 8000;
 const STAT_NAMES: [&str; 6] =
     ["Torrent added", "Torrent getting info", "Torrent preload", "Torrent working", "Torrent closed", "Torrent in db"];
 
@@ -130,6 +138,10 @@ pub struct Reader {
     pub hash: String,
     pub file: FileStat,
     pub pos: AtomicI64,
+    /// Размер куска торрента
+    pl: i64,
+    /// Когда снова отметить торрент читаемым и проверить буфер
+    check_ms: AtomicI64,
     /// Дальше этого места (от начала файла) окно не качает: −1 — без предела
     pub limit: i64,
     pub preload: bool,
@@ -314,6 +326,10 @@ pub struct Engine {
     pub started: Instant,
     start_error: Mutex<Option<String>>,
     trim_at: AtomicI64,
+    /// Кто отдавал торренты, закрытые недавно: (хэш, адреса), последний закрытый — в конце
+    good_peers: Mutex<VecDeque<(String, Vec<SocketAddr>)>>,
+    /// У какого-то торрента появились метаданные — или уже не появятся
+    info_changed: tokio::sync::Notify,
     late_trim_at: AtomicI64,
     http: reqwest::Client,
     /// Для скорости пиров в /cache: «хэш адрес» → (получено, отдано, когда)
@@ -385,6 +401,53 @@ fn malloc_trim() {
 }
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 fn malloc_trim() {}
+
+/// Код, который понадобился при запуске или просмотре, а в покое не нужен: отдать страницы
+/// программы системе. Это страницы файла, в которые никто не писал: понадобятся — вернутся
+/// сами, из кэша файлов или с диска. У отдельной программы — и страницы библиотек, внутри
+/// чужого приложения (Tizen, Android) — только свои
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn release_code() {
+    let Ok(smaps) = std::fs::read_to_string("/proc/self/smaps") else { return };
+    let program = unsafe { libc::getauxval(libc::AT_PHDR) } as usize;
+    for (start, len) in clean_code(&smaps, release_code as *const () as usize, program) {
+        unsafe {
+            libc::madvise(start as *mut libc::c_void, len, libc::MADV_DONTNEED);
+        }
+    }
+}
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn release_code() {}
+
+/// Участки файла, в котором лежит `inside`, только для чтения и без своих (изменённых)
+/// страниц: изменённые — например, адреса, расставленные загрузчиком, — взять больше неоткуда.
+/// Если в этом же файле и `program` — заголовок запущенной программы, — то участки всех файлов
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn clean_code(smaps: &str, inside: usize, program: usize) -> Vec<(usize, usize)> {
+    // начало, конец, устройство и номер файла, только чтение, страницы без файла
+    let mut all: Vec<(usize, usize, String, bool, Option<u64>)> = Vec::new();
+    for l in smaps.lines() {
+        let mut w = l.split_whitespace();
+        let first = w.next().unwrap_or("");
+        if first == "Anonymous:" {
+            if let (Some(m), Some(Ok(kb))) = (all.last_mut(), w.next().map(|x| x.parse())) {
+                m.4 = Some(kb);
+            }
+        } else if let Some((a, b)) = first.split_once('-') {
+            let (Ok(a), Ok(b)) = (usize::from_str_radix(a, 16), usize::from_str_radix(b, 16)) else { continue };
+            let perms = w.next().unwrap_or("");
+            let file = w.skip(1).take(2).collect::<Vec<_>>().join(" ");
+            all.push((a, b, file, matches!(perms, "r-xp" | "r--p"), None));
+        }
+    }
+    let file_of = |at: usize| all.iter().find(|m| (m.0..m.1).contains(&at)).map(|m| m.2.clone()).filter(|f| !f.ends_with(" 0"));
+    let Some(ours) = file_of(inside) else { return Vec::new() };
+    let whole = file_of(program).as_ref() == Some(&ours);
+    all.iter()
+        .filter(|m| (m.2 == ours || whole && !m.2.ends_with(" 0")) && m.3 && m.4 == Some(0))
+        .map(|m| (m.0, m.1 - m.0))
+        .collect()
+}
 
 /// Куча glibc (malloc_info): « · куча: занято N, свободно внутри M МБ, mmap K МБ, арен A» —
 /// свободное внутри при большом RSS — дробление, занятое — объекты держит программа
@@ -487,8 +550,10 @@ impl Engine {
             load: LoadStats::default(),
             started,
             start_error: Mutex::new(None),
-            trim_at: AtomicI64::new(-1),
-            late_trim_at: AtomicI64::new(-1),
+            trim_at: AtomicI64::new(START_TRIM_DELAY_MS),
+            good_peers: Default::default(),
+            info_changed: tokio::sync::Notify::new(),
+            late_trim_at: AtomicI64::new(LATE_TRIM_DELAY_MS),
             peer_rates,
             http,
         });
@@ -510,6 +575,19 @@ impl Engine {
 
     fn session(&self) -> Option<&Arc<Session>> {
         self.session.get()
+    }
+
+    /// Сервер отвечает раньше, чем готов движок: торрент, добавленный сразу после запуска,
+    /// ждёт его, а не получает ошибку
+    async fn wait_started(&self) -> bool {
+        let until = Instant::now() + START_WAIT;
+        while self.session().is_none() {
+            if self.start_error().is_some() || Instant::now() >= until {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        true
     }
 
     pub async fn start(self: &Arc<Self>) {
@@ -798,7 +876,7 @@ impl Engine {
         category: Option<&str>,
         save: bool,
     ) -> Result<String, AddError> {
-        if self.session().is_none() {
+        if !self.wait_started().await {
             return Err(AddError::Other(format!("движок не запущен: {}", self.start_error().unwrap_or_default())));
         }
         let mut link = link.unwrap_or("").trim().to_string();
@@ -967,6 +1045,8 @@ impl Engine {
             piece_reclaim: true,
             stream_only: true,
             peer_limit: Some(Self::peer_limit(&self.settings.read())),
+            live_limit: Some(Self::live_limit(&self.settings.read())),
+            initial_peers: Some(self.recall_peers(&hash)).filter(|p| !p.is_empty()),
             // Очередь запросов к пиру — полсекунды его скорости, а не всегда 2 МБ: у
             // медленного это 7 с, и перемотка ждала, пока он отдаст старое место
             // Живой пир отвечает на соединение за 0,2–1,4 с, а мёртвых адресов большинство:
@@ -974,7 +1054,7 @@ impl Engine {
             peer_opts: Some(PeerConnectionOptions {
                 max_request_window: Some(MAX_REQUESTS),
                 paced_requests: true,
-                connect_timeout: Some(Duration::from_secs(4)),
+                connect_timeout: Some(Duration::from_millis(2500)),
                 ..Default::default()
             }),
             trackers: if trackers.is_empty() { None } else { Some(trackers) },
@@ -992,7 +1072,6 @@ impl Engine {
             self.fail(&hash, gen, "no handle".into());
             return;
         };
-        handle.set_live_limit(Self::live_limit(&self.settings.read()));
         handle.set_split_pieces(SPLIT_PIECES);
         // Пока ждали метаданные, торрент закрыли — убрать из движка
         if !self.current(&hash, gen) {
@@ -1041,6 +1120,7 @@ impl Engine {
             }
         }
         drop(g);
+        self.info_changed.notify_waiters();
         self.log.add(&format!("{}: не открылся — {}", hash, msg));
     }
 
@@ -1093,6 +1173,7 @@ impl Engine {
                 _ => None,
             }
         };
+        self.info_changed.notify_waiters();
         let Some((save, meta_ms, waited)) = applied else {
             // Пока ждали, торрент закрыли — убрать из движка
             if let Some(s) = self.session() {
@@ -1159,6 +1240,8 @@ impl Engine {
     pub async fn wait_info(&self, hash: &str, timeout_ms: i64) -> bool {
         let until = self.now() + timeout_ms;
         loop {
+            // Прежде проверки: метаданные могут прийти сразу после неё
+            let changed = self.info_changed.notified();
             {
                 let mut g = self.st.lock();
                 let now = self.now();
@@ -1174,7 +1257,7 @@ impl Engine {
             if self.now() >= until {
                 return false;
             }
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            let _ = tokio::time::timeout(Duration::from_millis(200), changed).await;
         }
     }
 
@@ -1416,6 +1499,7 @@ impl Engine {
         if let Some(session) = self.session() {
             let h = handle.clone().or_else(|| ih.and_then(|i| session.get(TorrentIdOrHash::Hash(i))));
             if let Some(h) = h {
+                self.remember_peers(hash, &h);
                 if let Err(e) = session.delete(TorrentIdOrHash::Id(h.id()), false).await {
                     self.log.add(&format!("{}: закрытие — {:#}", hash, e));
                 }
@@ -1435,6 +1519,46 @@ impl Engine {
             self.late_trim_at.store(now + LATE_TRIM_DELAY_MS, Ordering::Relaxed);
         }
         true
+    }
+
+    // Открыть торрент снова — подключиться сразу к тем, кто уже отдавал, а не перебирать
+    // заново адреса трекеров, среди которых большинство не отвечает. Адреса лежат и рядом с
+    // метаданными: служба на телевизоре перезапускается вместе с ним
+    fn remember_peers(&self, hash: &str, h: &ManagedTorrent) {
+        let Some(live) = h.live() else { return };
+        let snap = live.per_peer_stats_snapshot(PeerStatsFilter { state: PeerStatsFilterState::Live });
+        let mut v: Vec<(u64, SocketAddr)> = snap
+            .peers
+            .iter()
+            // Порт входящего соединения — не тот, на котором пир ждёт
+            .filter(|(_, p)| p.counters.fetched_bytes > 0 && p.counters.connections > 0)
+            .filter_map(|(a, p)| Some((p.counters.fetched_bytes, a.parse().ok()?)))
+            .collect();
+        if v.is_empty() {
+            return;
+        }
+        v.sort_unstable_by(|a, b| b.cmp(a));
+        v.truncate(GOOD_PEERS);
+        let list: Vec<SocketAddr> = v.into_iter().map(|x| x.1).collect();
+        if self.meta_dir.join(format!("{}.torrent", hash)).exists() {
+            let text: Vec<String> = list.iter().map(|a| a.to_string()).collect();
+            let _ = std::fs::write(self.meta_dir.join(format!("{}.peers", hash)), text.join("\n"));
+        }
+        let mut g = self.good_peers.lock();
+        g.retain(|x| x.0 != hash);
+        if g.len() >= GOOD_PEERS_TORRENTS {
+            g.pop_front();
+        }
+        g.push_back((hash.to_string(), list));
+    }
+
+    fn recall_peers(&self, hash: &str) -> Vec<SocketAddr> {
+        if let Some(x) = self.good_peers.lock().iter().find(|x| x.0 == hash) {
+            return x.1.clone();
+        }
+        std::fs::read_to_string(self.meta_dir.join(format!("{}.peers", hash)))
+            .map(|t| t.lines().take(GOOD_PEERS).filter_map(|l| l.parse().ok()).collect())
+            .unwrap_or_default()
     }
 
     fn due(at: &AtomicI64, now: i64) -> bool {
@@ -1488,7 +1612,10 @@ impl Engine {
         if Self::due(&self.trim_at, now) | Self::due(&self.late_trim_at, now) {
             let before = process_memory().0;
             malloc_trim();
-            self.log.add(&format!("память после закрытия торрента: процесс {} → {} МБ{}", before, process_memory().0, heap_info()));
+            if self.st.lock().values().all(|e| e.handle.is_none()) {
+                release_code();
+            }
+            self.log.add(&format!("память в покое: процесс {} → {} МБ{}", before, process_memory().0, heap_info()));
         }
     }
 
@@ -1563,7 +1690,10 @@ impl Engine {
         client: &str,
     ) -> anyhow::Result<Arc<Reader>> {
         let fidx = f.fidx.ok_or_else(|| anyhow::anyhow!("file is not open"))?;
-        let handle = self.with(hash, |e| e.handle.clone()).flatten().ok_or_else(|| anyhow::anyhow!("torrent is closed"))?;
+        let (handle, pl) = self
+            .with(hash, |e| Some((e.handle.clone()?, e.pl as i64)))
+            .flatten()
+            .ok_or_else(|| anyhow::anyhow!("torrent is closed"))?;
         let responsive = self.settings.read().responsive_mode;
         let opts = FileStreamOptions { lookahead_bytes: 1, background: false, responsive };
         let mut stream = handle.clone().stream_with_options(fidx, opts).await?;
@@ -1574,6 +1704,8 @@ impl Engine {
             hash: hash.to_string(),
             file: f.clone(),
             pos: AtomicI64::new(position),
+            pl,
+            check_ms: AtomicI64::new(0),
             limit,
             preload,
             client: client.to_string(),
@@ -1641,6 +1773,14 @@ impl Engine {
         e.readers.retain(|x| !Arc::ptr_eq(x, r));
         e.last_active_ms = now;
         Self::update_protect(e, &s);
+        let handle = e.handle.clone();
+        drop(g);
+        // Оборвал чтение — перематывает. О закрытом соединении мы часто узнаём уже после того,
+        // как открылось новое, и тогда open_reader прежнее место ещё не отпустил: пиры по
+        // полсекунды досылали ненужное, а новое место ждало за ним в очереди
+        if let Some(h) = handle {
+            h.release_unwanted();
+        }
     }
 
     // Под st: снять призраков, чей срок вышел
@@ -1667,10 +1807,17 @@ impl Engine {
         s.responsive_mode && e.handle.as_ref().is_none_or(|h| h.reads_unchecked())
     }
 
-    /// Окно кэша в байтах: сколько вперёд и сколько позади
-    fn window_size(s: &Settings, pl: u32, by_bytes: bool) -> (i64, i64) {
-        let ahead = s.cache_size * s.reader_read_ahead / 100;
-        let behind = s.cache_size - ahead;
+    fn edge(s: &Settings) -> i64 {
+        EDGE_BYTES.min(s.cache_size / 16)
+    }
+
+    /// Окно кэша в байтах: сколько вперёд и сколько позади. В «Размер кэша» входит всё:
+    /// закреплённые начало и конец файла (held) и запас — шаг, на который окно отстаёт
+    /// от читателя, и то, что пришло, пока вытеснялось прежнее
+    fn window_size(s: &Settings, pl: u32, by_bytes: bool, held: i64) -> (i64, i64) {
+        let size = (s.cache_size - held - WINDOW_STEP - EVICT_SLACK as i64).max(s.cache_size / 2);
+        let ahead = size * s.reader_read_ahead / 100;
+        let behind = size - ahead;
         if by_bytes {
             return (ahead.max(MIN_AHEAD), behind);
         }
@@ -1714,12 +1861,12 @@ impl Engine {
         }
     }
 
-    // Начало и конец файла по 8 МБ (или куску): заголовок, индекс MKV, moov MP4
-    fn file_ends(f: &FileStat, pl: u32, by_bytes: bool) -> Vec<Bytes> {
+    // Начало и конец файла (см. edge; или по куску): заголовок, индекс MKV, moov MP4
+    fn file_ends(f: &FileStat, s: &Settings, pl: u32, by_bytes: bool) -> Vec<Bytes> {
         if f.length <= 0 {
             return Vec::new();
         }
-        let pin = if by_bytes { EDGE_BYTES } else { EDGE_BYTES.max(pl as i64) };
+        let pin = if by_bytes { Self::edge(s) } else { Self::edge(s).max(pl as i64) };
         let (off, len) = (f.offset as i64, f.length);
         vec![
             Self::byte_range(off, off + len.min(pin), pl, by_bytes),
@@ -1797,7 +1944,9 @@ impl Engine {
         let watching: Vec<Arc<Reader>> = live.iter().filter(|x| !ghost(x) && !x.preload).cloned().collect();
         let n = sharers.len() as i64;
         let by_bytes = Self::by_bytes(e, s);
-        let (ahead, behind) = Self::window_size(s, pl, by_bytes);
+        let at = primary.file.offset as i64 + primary.position();
+        let held = cache.pinned_outside(&Self::byte_range(at, at + s.cache_size, pl, by_bytes)) as i64;
+        let (ahead, behind) = Self::window_size(s, pl, by_bytes, held);
         let (ahead, behind) = ((ahead / n).max(MIN_AHEAD), behind / n);
         let small = Self::small_window(pl, by_bytes);
         let mut hard = Vec::new();
@@ -1829,7 +1978,7 @@ impl Engine {
         if let Some(fidx) = primary.file.fidx {
             if e.pinned_file != Some((fidx, by_bytes)) {
                 e.pinned_file = Some((fidx, by_bytes));
-                cache.set_pinned(Self::file_ends(&primary.file, pl, by_bytes));
+                cache.set_pinned(Self::file_ends(&primary.file, s, pl, by_bytes));
             }
         }
         let pp = Self::piece_of(&primary, pl);
@@ -1856,7 +2005,6 @@ impl Engine {
         if r.closed.load(Ordering::SeqCst) {
             return Err(());
         }
-        self.touch(&r.hash);
         // Сначала min в i64: на 32-битных (armv7, VIDAA) остаток > 4 ГБ в usize
         // заворачивается, и в точке длина − k·2³² выходило 0 — «конец файла»
         let want = (buf.len() as i64).min(r.file.length - pos) as usize;
@@ -1882,10 +2030,11 @@ impl Engine {
         if n == 0 {
             return Ok(0);
         }
-        r.read_ms.store(self.now(), Ordering::Relaxed);
+        let now = self.now();
+        r.read_ms.store(now, Ordering::Relaxed);
         let old = r.pos.fetch_add(n as i64, Ordering::Relaxed);
         let new = old + n as i64;
-        let step = WINDOW_STEP.min(self.with(&r.hash, |e| e.pl).unwrap_or(0) as i64);
+        let step = WINDOW_STEP.min(r.pl);
         if step > 0 && (r.file.offset as i64 + old) / step != (r.file.offset as i64 + new) / step {
             let s = self.settings();
             if let Some(e) = self.st.lock().get_mut(&r.hash) {
@@ -1895,7 +2044,12 @@ impl Engine {
         if !r.got_byte.swap(true, Ordering::Relaxed) {
             self.first_byte(r);
         }
-        self.check_buffer(&r.hash);
+        // Не на каждые 64 КБ: обе проверки берут общую блокировку
+        if now >= r.check_ms.load(Ordering::Relaxed) {
+            r.check_ms.store(now + 200, Ordering::Relaxed);
+            self.touch(&r.hash);
+            self.check_buffer(&r.hash);
+        }
         Ok(n)
     }
 
@@ -2006,7 +2160,7 @@ impl Engine {
     }
 
     /// Предзагрузка, как у TorrServer: PreloadCache % кэша — начало файла и
-    /// параллельно конец (последние max(кусок, 8 МБ)). from > 0 — продолжение
+    /// параллельно конец (последние max(кусок, edge)). from > 0 — продолжение
     /// просмотра (MonoServer): объём греется вокруг этого места файла, а от
     /// начала — только заголовок. До конца или прерывания
     pub async fn preload(&self, hash: &str, f: &FileStat, from: i64, aborted: &(dyn Fn() -> bool + Sync)) -> bool {
@@ -2022,7 +2176,7 @@ impl Engine {
         // Меньше целого куска греть незачем, только если читать можно лишь проверенное
         let pl = self.with(hash, |e| if Self::by_bytes(e, &s) { 0 } else { e.pl }).unwrap_or(0) as i64;
         // Куски [начало, конец) в порядке открытия: главным станет последний
-        let segs = Self::preload_segments(f.length, size, pl, from);
+        let segs = Self::preload_segments(f.length, size, pl.max(Self::edge(&s)), from);
         let total: i64 = segs.iter().map(|x| x.1 - x.0).sum();
 
         let mut readers: Vec<(Arc<Reader>, i64, i64)> = Vec::new();
@@ -2105,11 +2259,10 @@ impl Engine {
     }
 
     /// Что греть: [начало, конец) в порядке открытия читателей (главный — последний).
-    /// Обычно — конец файла (max(кусок, 8 МБ)) и начало на остаток объёма.
+    /// Обычно — конец файла (edge) и начало на остаток объёма.
     /// from > 0: конец, заголовок (столько же от начала) и окно на остаток —
     /// четверть до места, три четверти после: место по таймкоду примерное
-    fn preload_segments(len: i64, size: i64, pl: i64, from: i64) -> Vec<(i64, i64)> {
-        let edge = pl.max(EDGE_BYTES);
+    fn preload_segments(len: i64, size: i64, edge: i64, from: i64) -> Vec<(i64, i64)> {
         if len <= 0 {
             return Vec::new();
         }
@@ -2127,7 +2280,7 @@ impl Engine {
         }
         let head_end = edge.min(len);
         let tail_start = (len - edge).max(head_end);
-        let win = (size - 2 * edge).max(size / 2).max(pl).min(tail_start - head_end);
+        let win = (size - 2 * edge).max(size / 2).max(edge).min(tail_start - head_end);
         let mut segs = Vec::new();
         if tail_start < len {
             segs.push((tail_start, len));
@@ -2291,7 +2444,7 @@ impl Engine {
         let Some(e) = g.get(hash) else { return false };
         let pl = e.pl;
         let by_bytes = Self::by_bytes(e, &s);
-        let (ahead, behind) = if pl > 0 { Self::window_size(&s, pl, by_bytes) } else { (0, 0) };
+        let (ahead, behind) = if pl > 0 { Self::window_size(&s, pl, by_bytes, 0) } else { (0, 0) };
         struct View {
             piece: i64,
             end: i64,
@@ -2671,6 +2824,38 @@ fn short_tracker_error(e: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{free_peers_port, port_busy};
+
+    /// Только свой файл, только для чтения и без изменённых страниц: адреса, расставленные
+    /// загрузчиком, чужие библиотеки и куча остаются
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    fn only_clean_pages_of_our_own_file_are_given_back() {
+        let smaps = "\
+55a0000000-55a0100000 r--p 00000000 103:02 77 /usr/bin/MonoServer
+Rss:                 900 kB
+Anonymous:             0 kB
+55a0100000-55a0600000 r-xp 00100000 103:02 77 /usr/bin/MonoServer
+Anonymous:             0 kB
+VmFlags: rd ex mr mw me
+55a0600000-55a0640000 r--p 00600000 103:02 77 /usr/bin/MonoServer
+Anonymous:           212 kB
+55a0640000-55a0641000 rw-p 00640000 103:02 77 /usr/bin/MonoServer
+Anonymous:             0 kB
+55a0700000-55a0800000 rw-p 00000000 00:00 0 [heap]
+Anonymous:           900 kB
+7f00000000-7f00100000 r-xp 00000000 103:02 99 /usr/lib/libc.so.6
+Anonymous:             0 kB
+";
+        let (ours, libc) = ([(0x55a0000000, 0x100000), (0x55a0100000, 0x500000)], (0x7f00000000, 0x100000));
+        assert_eq!(super::clean_code(smaps, 0x55a0200000, 0x7f00000040), ours, "мы — библиотека в чужой программе");
+        assert_eq!(super::clean_code(smaps, 0x55a0200000, 0), ours);
+        assert_eq!(super::clean_code(smaps, 0x55a0200000, 0x55a0000040), [ours[0], ours[1], libc], "мы — программа");
+        assert!(super::clean_code(smaps, 0x55a0700010, 0x55a0700010).is_empty(), "не файл");
+        assert!(super::clean_code(smaps, 0x10, 0x10).is_empty());
+        // И по-настоящему: код отдан, а программа работает дальше
+        super::release_code();
+        assert_eq!(super::clean_code(smaps, 0x55a0200000, 0).len(), 2);
+    }
 
     #[test]
     fn a_taken_port_is_seen_over_tcp_and_udp() {
